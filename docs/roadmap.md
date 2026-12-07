@@ -114,6 +114,13 @@ $$
 
 - **Not yet**: more space dimensions, second order in time, third and fourth order in space (KdV, the beam), Neumann sides and inlets; the same check in the dashboard and at the end of `pinnrl-train`.
 
+**The same check without a grid**: `pinnrl.analysis.error_fit` solves $\mathcal{L}\,e = r$ by least squares in a basis of random features and reports the share of the rows it leaves.
+
+- **Measured**: trusted on 18 of the 29 catalog problems with an exact solution, and within 1.4 % of the true error on all 18.
+- **Not yet**: thin fronts and pulses (features placed where the residual is large did not resolve them), three or more space dimensions, a pressure fixed up to a constant; one call that picks the grid or the features.
+
+**Harder equations.** Every method here fails on the same cases: a thin moving front or pulse, and more than three dimensions. Next problems, each with a classical reference solution: the Nagumo front, the FitzHugh–Nagumo pulse, and the Hodgkin–Huxley cable equation (a stiff reaction–diffusion system of four fields with a travelling pulse, whose resting state solves the equation).
+
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.
 
 ### R6. A network designed for the loop

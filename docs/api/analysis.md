@@ -10,6 +10,12 @@ Conditioning and identifiability diagnostics for identified parameters (`pinnrl.
 
 ::: analysis.error_map.ErrorMap
 
+`error_fit` solves the same equation by least squares in a basis of random features: no grid, any number of space dimensions, and the share of the rows it leaves as its check.
+
+::: analysis.error_fit.error_fit
+
+::: analysis.error_fit.ErrorFit
+
 ## Identified parameters
 
 ::: analysis.sensitivity.exact_sensitivities

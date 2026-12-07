@@ -415,6 +415,42 @@ print(f"true     {pde.validate(trainer.model)['l2_error']:.1e}")   # the heat pr
 5. It covers problems in one space dimension and time, of first order in time and up to second order in space, any number of fields, with an initial condition and, per field, Dirichlet values on both sides or periodic sides. Others raise `NotImplementedError`.
 6. The defect equation solved by finite differences after training is in Krasowski et al., *Building Trust in PINNs: Error Estimation through Finite Difference Methods* (2026, [arXiv:2603.15526](https://arxiv.org/abs/2603.15526)), for linear equations with the data built in. Here the equation is linearized about the network, so nonlinear equations and systems are covered, the data's misfit enters as data, and a second grid checks the result.
 
+**Without a grid** (`error_fit`)
+
+The same equation, solved by least squares in a basis of random features in place of a grid:
+
+$$
+u = u_\theta + \sum_k c_k \phi_k, \qquad c = \arg\min_c \lVert r + J c \rVert^2, \qquad e = -\sum_k c_k \phi_k, \qquad \text{left} = \frac{\lVert r' + J' c \rVert}{\lVert r' \rVert}
+$$
+
+- **$\phi_k$**: $\tanh(w_k \cdot s + b_k)$, with $s$ the point scaled to $[-1, 1]$ in each direction and $w_k$, $b_k$ drawn once, uniform in $[-\text{scale}, \text{scale}]$. 800 of them by default.
+- **$r$**: the rows of the loss at the network: the equation's residual and the misfit on the boundary, the initial line and the observations.
+- **$J$**: $\partial r / \partial c$ at $c = 0$: the equation linearized about the network, applied to each feature, with the same conditions. No code per equation.
+- **`left`**: the share of the rows the correction leaves, on rows $r'$, $J'$ it was not fitted to. It is about the share of the error that is missed. The fit is `trusted` under 0.1.
+- **scale**: 1, 2 and 4 are tried and the one with the smallest `left` is kept.
+
+```python
+from pinnrl.analysis import error_fit
+
+fit = error_fit(pde, trainer.model)
+print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.trusted}")   # the same 3.6e-03
+```
+
+1. `fit.error` is the error on `fit.points`; `fit.at(points)` gives it anywhere and `fit.corrected(points)` is the network with it taken off.
+2. Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of `lm`, errors from 4e-06 to 0.3): 18 fits are trusted and all 18 are within 1.4 % of the true error at every point of the sample. They include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %.
+3. The other 11 are not trusted, and are wrong by 0.4 % to 13 times:
+
+    | Why | Problems | `left` |
+    |---|---|---|
+    | A thin front or pulse | `burgers_travelling_wave`, `kdv_soliton`, `kdv_two_parameter`, `sine_gordon`, `porous_medium` | 0.69 to 0.97 |
+    | Three or more space dimensions on 800 features | `heat_3d`, `hjb_linear_quadratic`, `poisson_4d`, `heat_5d` | 0.21 to 0.96 |
+    | A pressure fixed up to a constant | `stokes_2d` | 0.46 |
+    | A network still at its start (error 1.0) | `logistic` | 0.28 |
+
+4. It takes 2 to 10 s on one core. It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
+5. For a front in one space dimension use `error_map` with enough cells. For a nonlinear equation both are of first order in the error.
+6. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Here they are one solve, used as a measurement, with `left` as its check.
+
 ## Choosing settings
 
 1. Start with `feedforward` or `fourier`, Adam at 1e-3, and uniform sampling.

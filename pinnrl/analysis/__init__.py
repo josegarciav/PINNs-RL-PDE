@@ -21,6 +21,7 @@ from pinnrl.analysis.disturbance import (
     perturb_observations,
     stability_ratio,
 )
+from pinnrl.analysis.error_fit import ErrorFit, error_fit
 from pinnrl.analysis.error_map import ErrorMap, error_map
 from pinnrl.analysis.sensitivity import (
     FisherSummary,
@@ -38,6 +39,7 @@ from pinnrl.analysis.surrogate import SurrogateSensitivity, surrogate_sensitivit
 
 __all__ = [
     "DesignResult",
+    "ErrorFit",
     "ErrorMap",
     "greedy_design",
     "information",
@@ -54,6 +56,7 @@ __all__ = [
     "KernelSpectrum",
     "SurrogateSensitivity",
     "closed_form_bound",
+    "error_fit",
     "error_map",
     "exact_sensitivities",
     "fisher_information",

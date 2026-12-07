@@ -1,0 +1,259 @@
+"""The error of a trained network, fitted in a basis of random features.
+
+The network plus a correction should satisfy the problem. With the correction a sum of
+fixed features ``phi_k`` and the rows of the loss linearized about the network,
+
+    u = u_theta + sum_k c_k phi_k,    rows(c) = r + J c,    c = argmin_c |r + J c|^2
+
+    e = u_theta - u = -sum_k c_k phi_k
+
+- ``r``: the rows of the problem's loss at the network: the equation's residual, and the
+  misfit on the boundary, the initial line and the observations.
+- ``J``: the derivative of the rows with respect to ``c`` at ``c = 0``. It is the equation
+  linearized about the network, applied to each feature, with the same conditions. It
+  comes from :class:`~pinnrl.training.least_squares.Linearization`: no code per equation.
+- ``phi_k``: ``tanh(w_k . s + b_k)`` with ``s`` the point scaled to ``[-1, 1]`` in each
+  direction and ``w_k``, ``b_k`` drawn once, uniform in ``[-scale, scale]``.
+- ``e``: the measured error. One linear least-squares solve gives it.
+
+The check is the share of the rows the correction leaves, on rows it was not fitted to:
+
+    left = |r' + J' c| / |r'|
+
+A correction that removes the rows has found the error; one that leaves half of them has
+not, and ``left`` is about the share of the error that is missed. The scale of the features
+is the one, of those tried, with the smallest ``left``.
+
+It needs no grid, so it covers any number of space dimensions, any order and any boundary
+condition the loss has. It finds errors that are smooth on the scale of the domain. On a
+thin front or a narrow pulse the features do not resolve the error and ``left`` says so;
+:func:`pinnrl.analysis.error_map` solves the same equation on a grid for problems in one
+space dimension. For a nonlinear equation both are first order in the error.
+
+A second network trained on the error equation is the correction step of multi-stage
+networks (Wang and Lai, 2024, J. Comput. Phys. 504) and multi-level networks (Aldirany
+et al., 2024, Comput. Methods Appl. Mech. Engrg. 419); a linear solve over random features
+is the random feature method (Chen et al., 2022, J. Mach. Learn. 1). Here the two are one
+solve, used as a measurement, with the rows left as its check.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import torch
+
+from pinnrl.training.least_squares import Linearization
+
+
+class _Corrected(torch.nn.Module):
+    """``u_theta + sum_k c_k phi_k``: the trained network and a linear head on fixed features.
+
+    Only the head is a parameter: the network is held outside the module's registry, so a
+    Jacobian with respect to this module's parameters is the Jacobian with respect to ``c``.
+    Where data are built into the network's output, ``u = g + d N``, the correction goes
+    inside, ``u = g + d (N + sum_k c_k phi_k)``, and the data still hold.
+    """
+
+    _base: Any
+    low: torch.Tensor
+    span: torch.Tensor
+    weights: torch.Tensor
+    shifts: torch.Tensor
+
+    def __init__(self, base: Any, low: torch.Tensor, span: torch.Tensor, outputs: int, features: int, scale: float, seed: int):  # fmt: skip
+        super().__init__()
+        object.__setattr__(self, "_base", base)
+        generator = torch.Generator().manual_seed(seed)
+        dtype, device = low.dtype, low.device
+        inputs = low.numel()
+        weights = scale * (2.0 * torch.rand(features, inputs, generator=generator) - 1.0)
+        shifts = scale * (2.0 * torch.rand(features, generator=generator) - 1.0)
+        self.register_buffer("low", low)
+        self.register_buffer("span", span)
+        self.register_buffer("weights", weights.to(device, dtype))
+        self.register_buffer("shifts", shifts.to(device, dtype))
+        self.head = torch.nn.Linear(features, outputs, bias=False, device=device, dtype=dtype)
+        torch.nn.init.zeros_(self.head.weight)
+        #: What the problem's loss leaves out because the network holds it exactly.
+        self.built_in = getattr(base, "built_in", None)
+
+    def basis(self, z: torch.Tensor) -> torch.Tensor:
+        """The features at the points ``z``: ``(N, features)``."""
+        scaled = 2.0 * (z - self.low) / self.span - 1.0
+        return torch.tanh(scaled @ self.weights.T + self.shifts)
+
+    def correction(self, z: torch.Tensor, coefficients: torch.Tensor) -> torch.Tensor:
+        """``sum_k c_k phi_k`` as it enters the output: times ``d`` where data are built in."""
+        raw = self.basis(z) @ coefficients.T
+        conditions = getattr(self._base, "conditions", None)
+        if conditions is None:
+            return raw
+        return conditions(z, raw) - conditions(z, torch.zeros_like(raw))
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        return self._base(z) + self.correction(z, self.head.weight)
+
+
+@dataclass
+class ErrorFit:
+    """A measured error, as a function and on a sample of points.
+
+    Attributes:
+        relative_error: ``rms(error) / rms(solution - error)`` on the sample: the measured
+            relative L2 error.
+        left: The share of the loss's rows the correction leaves, on rows it was not
+            fitted to. About the share of the error that is missed.
+        trusted: ``left`` is below the tolerance.
+        scale: The scale of the features that was kept.
+        points: The sample, ``(N, inputs)``: space, then time.
+        error: The measured ``u_theta - u`` on the sample, ``(N, fields)``.
+        solution: The network on the sample, ``(N, fields)``.
+        tried: ``left`` for every scale tried.
+    """
+
+    relative_error: float
+    left: float
+    trusted: bool
+    scale: float
+    points: torch.Tensor
+    error: torch.Tensor
+    solution: torch.Tensor
+    tried: dict[float, float] = field(default_factory=dict)
+    _corrected: Any = field(default=None, repr=False)
+    _coefficients: Any = field(default=None, repr=False)
+
+    def at(self, points: torch.Tensor) -> torch.Tensor:
+        """The measured error ``u_theta - u`` at ``points`` (``(N, inputs)``, space then time)."""
+        corrected = self._corrected
+        z = points.to(corrected.low.device, corrected.low.dtype)
+        with torch.no_grad():
+            return -corrected.correction(z, self._coefficients.to(z.dtype))
+
+    def corrected(self, points: torch.Tensor) -> torch.Tensor:
+        """The network minus its measured error at ``points``."""
+        z = points.to(self._corrected.low.device, self._corrected.low.dtype)
+        with torch.no_grad():
+            return self._corrected._base(z) - self.at(points)
+
+
+#: The boundary and initial points of the fit and of the check: not those of any training.
+_EPOCH = 1_000_003
+
+
+def _rows(pde: Any, corrected: _Corrected, n_rows: int, draw: int) -> tuple[torch.Tensor, torch.Tensor]:  # fmt: skip
+    """``r`` and ``J`` with respect to the head, on points of draw number ``draw``."""
+    pde._points_epoch = _EPOCH + draw
+    getattr(pde, "_fixed_points", {}).clear()
+    torch.manual_seed(_EPOCH + draw)
+    x, t = pde.generate_collocation_points(n_rows)
+    state = Linearization(pde, corrected).linearize(x, t)
+    width = corrected.head.weight.numel()  # the problem's own parameters stay fixed
+    return state.residual.to("cpu", torch.float64), state.jacobian[:, :width].to("cpu", torch.float64)  # fmt: skip
+
+
+def _solve(r: torch.Tensor, J: torch.Tensor, rcond: float) -> torch.Tensor:
+    """``argmin_c |r + J c|``, the columns scaled to unit length first."""
+    norms = J.norm(dim=0).clamp_min(1e-300)
+    A, b = J / norms, -r[:, None]
+    try:
+        c = torch.linalg.lstsq(A, b, rcond=rcond, driver="gelsd").solution
+    except torch.linalg.LinAlgError:  # pragma: no cover - the divide-and-conquer SVD gave up
+        c = torch.linalg.lstsq(A, b, rcond=rcond, driver="gelsy").solution
+    return c[:, 0] / norms
+
+
+def error_fit(
+    pde: Any,
+    model: Any,
+    features: int = 800,
+    scales: tuple[float, ...] = (1.0, 2.0, 4.0),
+    n_points: int = 3000,
+    tolerance: float = 0.1,
+    seed: int = 0,
+) -> ErrorFit:
+    """Measure the error of ``model`` on ``pde`` without the exact solution and without a grid.
+
+    The equation linearized about the network is solved for the error by least squares in
+    a basis of random features, with the network's residual as the source and its misfit
+    on the conditions as the data (see the module's text). ``left`` is the share of the
+    rows the correction leaves on fresh points; the fit is ``trusted`` below ``tolerance``.
+
+    Covers every problem whose loss the least-squares optimizers accept: any number of
+    space dimensions and fields, any order, steady or in time, data in the loss or built
+    in. The problem's own trainable parameters are held fixed. The network and the
+    problem are left as they were.
+
+    Args:
+        pde: The problem.
+        model: The trained network.
+        features: The number of random features.
+        scales: Scales of the features to try; the one with the smallest ``left`` is kept.
+            Larger scales resolve finer errors and need more features.
+        n_points: Collocation points of the fit, and of the check.
+        tolerance: The largest ``left`` of a trusted fit.
+        seed: Of the features.
+
+    Raises:
+        ValueError: For no features, no scales or a scale that is not positive.
+    """
+    if features < 1 or not scales or min(scales) <= 0:
+        raise ValueError("error_fit needs at least one feature and positive scales.")
+    first = next(model.parameters())
+    dtype, device = first.dtype, first.device
+    bounds = [*pde.domain, tuple(float(v) for v in pde.time_domain)]
+    low = torch.tensor([float(lo) for lo, _ in bounds], dtype=dtype, device=device)
+    high = torch.tensor([float(hi) for _, hi in bounds], dtype=dtype, device=device)
+    span = torch.where(high > low, high - low, torch.ones_like(low))  # steady: no extent in time
+    kept_points = dict(getattr(pde, "_fixed_points", {}))
+    kept_epoch = getattr(pde, "_points_epoch", None)
+    kept_random = torch.get_rng_state()
+    was_training = model.training
+    model.eval()
+    try:
+        torch.manual_seed(_EPOCH)
+        x, t = pde.generate_collocation_points(n_points)
+        sample = torch.cat([x, t], dim=1).to(device, dtype)
+        with torch.no_grad():
+            solution = model(sample)
+        best: tuple[float, float, _Corrected, torch.Tensor] | None = None
+        tried: dict[float, float] = {}
+        for index, scale in enumerate(scales):
+            corrected = _Corrected(model, low, span, solution.shape[1], features, scale, seed + index)  # fmt: skip
+            r, J = _rows(pde, corrected, n_points, draw=1)
+            c = _solve(r, J, rcond=1e-10)
+            r_fresh, J_fresh = _rows(pde, corrected, n_points, draw=2)
+            left = float((r_fresh + J_fresh @ c).norm() / r_fresh.norm().clamp_min(1e-300))
+            tried[float(scale)] = left
+            if best is None or left < best[0]:
+                best = (left, float(scale), corrected, c)
+    finally:
+        model.train(was_training)
+        torch.set_rng_state(kept_random)
+        if hasattr(pde, "_fixed_points"):
+            pde._fixed_points.clear()
+            pde._fixed_points.update(kept_points)
+        if kept_epoch is None:
+            if hasattr(pde, "_points_epoch"):
+                del pde._points_epoch
+        else:
+            pde._points_epoch = kept_epoch
+    assert best is not None
+    left, scale, corrected, c = best
+    coefficients = c.reshape(solution.shape[1], features)
+    with torch.no_grad():
+        error = -corrected.correction(sample, coefficients.to(dtype))
+    truth = float((solution - error).double().pow(2).mean().sqrt()) + 1e-300
+    return ErrorFit(
+        relative_error=float(error.double().pow(2).mean().sqrt()) / truth,
+        left=left,
+        trusted=left < tolerance,
+        scale=scale,
+        points=sample.detach().cpu(),
+        error=error.detach().cpu(),
+        solution=solution.detach().cpu(),
+        tried=tried,
+        _corrected=corrected,
+        _coefficients=coefficients,
+    )

@@ -63,7 +63,7 @@ $$
 
 **For training:** evaluate the residual on points the optimizer has not seen, and read it next to the boundary and initial mismatches.
 
-**To measure the error itself**, without the exact solution: [`error_map`](../api/analysis.md#analysis.error_map.error_map) solves $\mathcal{L}\,e = r$ for the error $e$ on a coarse grid, with $\mathcal{L}$ the equation linearized about the network and $r$ its residual ([Training](../training.md#measuring-the-error-without-the-exact-solution)). The stability constant is then computed, not assumed.
+**To measure the error itself**, without the exact solution: [`error_map`](../api/analysis.md#analysis.error_map.error_map) solves $\mathcal{L}\,e = r$ for the error $e$ on a coarse grid, with $\mathcal{L}$ the equation linearized about the network and $r$ its residual ([Training](../training.md#measuring-the-error-without-the-exact-solution)). The stability constant is then computed, not assumed. [`error_fit`](../api/analysis.md#analysis.error_fit.error_fit) solves the same equation in a basis of random features, for any number of space dimensions.
 
 ### 2. Quadrature error
 
