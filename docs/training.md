@@ -41,7 +41,7 @@ Unset options come from the packaged `config.yaml`: its `training` block, the ch
 | Optimizer | `--optimizer` (`adam`, `lbfgs`, `adam_lbfgs`, `lm`, `filter`), `--lr-scheduler` (`cosine`, `reduce_lr`), `--weight-decay`, `--gradient-clipping`, `--early-stopping` (`on`, `off`) |
 | Loss | `--adaptive-weights` (`off`, `lrw`, `rbw`), `--loss-function` (`mse`, `mae`, `huber`), `--huber-delta` |
 | Mode | `--mode` (`forward`, `inverse`, `data_only`, `data_augmented`) |
-| Engine | `--derivatives` (`auto`, `autograd`; `native` is an old alias of `auto`), `--normalize` |
+| Engine | `--derivatives` (`auto`, `autograd`; `native` is an old alias of `auto`), `--normalize`, `--conditions` (`loss`, `built_in`) |
 | Inverse | `--identify NAME` (repeatable), `--initial-guess NAME=VALUE`, `--obs-path file.npz`, `--obs-points`, `--obs-noise` |
 | Datasets | `--dataset NAME`, `--dataset-split`, `--dataset-traj`, `--dataset-points`, `--dataset-steps`, `--dataset-seed`, `--dataset-base` |
 
@@ -108,14 +108,20 @@ $$
 - **Gain ratio**: the decrease of the loss divided by the decrease the linear model promised. A step that raises the loss is undone and tried with a larger $\lambda$; after an accepted step $\lambda$ shrinks.
 
 ```python
-trainer = pde.build_trainer("feedforward", optimizer="lm", batch_size=2000, num_collocation_points=2000)
+from pinnrl.pdes.catalog import from_catalog
+
+pde = from_catalog("heat")       # u_t = alpha u_xx, u = 0 on both sides
+small = {"hidden_dims": [32, 32, 32]}
+trainer = pde.build_trainer("feedforward", model=small, optimizer="lm",
+                            batch_size=2000, num_collocation_points=2000)
 trainer.train_steps(num_steps=200, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 6e-07
 ```
 
 1. It works for any equation of the package, with no code per equation (`pinnrl.training.least_squares.Linearization` gives $r$ and $J$ for your own optimizer).
 2. It needs `loss_function: mse` and fixed loss weights (no adaptive weighting), each row at one point, and derivatives up to order 4.
 3. It runs in float64 by default (`precision: auto`). In float32 the error stops near 1e-4.
-4. A step costs the square of the number of weights, or of rows if fewer. Use networks of a few thousand weights: 3 × 32, not 6 × 256.
+4. A step costs the square of the number of weights, or of rows if fewer. Use networks of a few thousand weights: 3 × 32, not 6 × 256. The default `feedforward` entry is 7 × 128, about 100,000 weights: pass `model={"hidden_dims": [32, 32, 32]}`. Above 20,000 weights the optimizer warns; the filter refuses above 8,000.
 5. There is no learning rate and no schedule. Keep each batch for a few steps (`resample_every`).
 
 The same algorithm as a prototype in plain PyTorch ([experiment D10](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D10_least_squares_optimizer)) reaches, on one core in 60 s, errors 120 times (heat) and 220 times (KdV) below Adam then L-BFGS, and 3 times below on Burgers, where the front sets the error. The packaged optimizer takes the same steps; it has not been timed against the prototype yet.
@@ -136,10 +142,11 @@ $$
 
 ```python
 trainer = pde.build_trainer(
-    "feedforward", optimizer="filter",
+    "feedforward", model=small, optimizer="filter",
     batch_size=48, num_collocation_points=48, num_boundary_points=4, num_initial_points=8,
 )
 trainer.train_steps(num_steps=3000)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 1e-07
 ```
 
 1. Keep the batch small: 48 equation rows and 16 on the boundary and the initial line. The boundary and initial points are drawn again at every step.
@@ -198,6 +205,45 @@ In the prototype (experiment D10, 180 s on one core, three seeds) the filter end
 |---|---|---|---|
 | `derivatives` | `--derivatives` | `auto` | `auto` takes the residual's derivatives from the compiled engine (the C++ kernel `pinnrl.native`, see [The native engine](engine.md)) where it applies and from autograd elsewhere; `autograd` switches the engine off |
 | `normalize` | `--normalize` | off | Network inputs mapped from the domain to $[-1, 1]$, outputs scaled by the `scales` of the equation's spec, loss terms in those units |
+| `conditions` | `--conditions` | `loss` | `built_in` puts the initial and boundary data into the network's output, below; `loss` keeps them as terms of the loss |
+
+**Conditions built into the network** (`conditions: built_in`)
+
+A loss term holds the initial and boundary data approximately, at a weight that has to be chosen. Built in, they hold exactly:
+
+$$
+u_\theta(x, t) = g(x, t) + d(x, t)\, N_\theta(x, t)
+$$
+
+- **$N_\theta$**: the network's output.
+- **$g$**: a function that takes the data's values.
+- **$d$**: a function that is zero where data are given, so $N_\theta$ cannot change them.
+- **$\tau = (t - t_0)/(t_1 - t_0)$**, **$\xi = (x - x_\text{lo})/(x_\text{hi} - x_\text{lo})$**: time and space scaled to $[0, 1]$.
+
+| Data | $g$ | $d$ |
+|---|---|---|
+| Initial condition $u_0$ | $u_0(x)$ | $\tau$ |
+| Second order in time, with $u_t(x, t_0) = v_0$ | $u_0 + (t - t_0)\, v_0$ | $\tau^2$ |
+| Dirichlet values $b$ on both sides, one space dimension | plus $(1 - \xi)(b_\text{lo} - g_\text{lo}) + \xi\,(b_\text{hi} - g_\text{hi})$ | times $4\xi(1 - \xi)$ |
+| A Dirichlet value on one side (an inlet) | plus $b_\text{lo} - g_\text{lo}$ | times $\xi$ |
+
+```python
+trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", conditions="built_in")
+print(trainer.model.built_in)    # {'initial': True, 'sides': [(True, True)]}: what holds exactly, per field
+```
+
+```bash
+pinnrl-train --pde heat --arch feedforward --conditions built_in
+```
+
+1. The loss terms of what is built in are dropped, and their weights with them.
+2. What stays in the loss: Neumann and periodic sides, and the sides of a problem in two or more space dimensions.
+3. For a system it is decided per field: one field's sides can be built in while another's stay in the loss.
+4. The residual is differentiated by autograd. The compiled engine does not cover $g + d\,N_\theta$ yet.
+5. If the initial and boundary data disagree at a corner, the sides hold exactly, the initial line up to that difference, and a warning gives its size.
+6. An equation of third order in $x$ takes three conditions there (KdV: $u$ on the left, $u$ and $u_x$ on the right). With only two given, building them in is reported with a warning: in experiment D10 it made KdV 15 to 190 times less accurate.
+
+On the catalogue's heat problem (a 2 × 24 network, 40 Levenberg–Marquardt steps) the error is 4.2e-05 against 2.1e-04 with the data in the loss (one seed), and a step is cheaper, since the data's rows are gone. In the D10 prototype the same form gains 9 to 40 times on heat under every optimizer tried.
 
 ## Python
 

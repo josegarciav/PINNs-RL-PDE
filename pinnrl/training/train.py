@@ -94,6 +94,7 @@ def build_config_dict(
     dataset=None,
     custom=None,
     normalize=False,
+    conditions="loss",
 ):
     """Build a full config dict from yaml base + overrides.
 
@@ -111,6 +112,10 @@ def build_config_dict(
         normalize: Non-dimensionalize the network: ``model.input_bounds`` from
             the domain, and ``output_offset`` / ``output_scale`` from a custom
             spec's ``scales`` (see :class:`~pinnrl.pdes.custom.CustomPDE`).
+        conditions: ``"built_in"`` puts the initial and boundary data into the
+            network's output (``model.conditions``; see
+            :meth:`~pinnrl.pdes.pde_base.PDEBase.build_in`); ``"loss"`` keeps them
+            as terms of the loss.
         dataset: Optional Well dataset block, e.g.
             ``{"name": "active_matter", "split": "train", "n_traj": 1,
             "n_points": 4096, "seed": 0, "base": None,
@@ -185,6 +190,8 @@ def build_config_dict(
     if dataset:
         _apply_well_dataset_defaults(config, dataset)
 
+    if conditions != "loss":
+        config["model"]["conditions"] = conditions
     if normalize and config["pde"]["domain"] is not None:
         bounds = [[float(lo), float(hi)] for lo, hi in config["pde"]["domain"]]
         t0, t1 = (float(v) for v in (config["pde"]["time_domain"] or (0.0, 1.0)))
@@ -280,7 +287,7 @@ def build_model(config_dict, device):
         input_dim=config_dict["model"]["input_dim"],
         output_dim=config_dict["model"]["output_dim"],
     )
-    for key in ("input_bounds", "output_scale", "output_offset"):
+    for key in ("input_bounds", "output_scale", "output_offset", "conditions"):
         if config_dict["model"].get(key) is not None:
             setattr(config_obj.model, key, config_dict["model"][key])
     config_obj.training = TrainingConfig.from_dict(config_dict["training"])
@@ -324,6 +331,8 @@ def load_run(run_dir, device=None):
     pde_only["training"] = {**config_dict["training"], "mode": "forward"}
     pde = create_pde(pde_only, device)
     model, _ = build_model(config_dict, device)
+    if config_dict["model"].get("conditions") == "built_in":
+        pde.build_in(model)
     model.load_state_dict(torch.load(run_dir / "final_model.pt", map_location=device))
     model.eval()
     unknowns_path = run_dir / "unknown_functions.pt"
@@ -466,6 +475,17 @@ def main():
             "norm, CPU, derivatives of any order), two to three times as fast per step, and "
             "autograd wherever it does not apply; 'autograd' never uses the kernel; 'native' is "
             "the earlier name of 'auto'."
+        ),
+    )
+    parser.add_argument(
+        "--conditions",
+        choices=["loss", "built_in"],
+        default="loss",
+        help=(
+            "'built_in' puts the initial and boundary data into the network's output, "
+            "u = g + d N, where they hold exactly and need no loss weight: the initial line "
+            "always, the dirichlet sides in one space dimension. 'loss' (default) keeps them "
+            "as terms of the loss."
         ),
     )
     parser.add_argument(
@@ -726,6 +746,7 @@ def main():
         dataset=dataset_block,
         custom=custom_spec,
         normalize=args.normalize,
+        conditions=args.conditions,
     )
     config_dict["device"] = str(device)
     config_dict["model"]["derivatives"] = args.derivatives

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -34,7 +35,7 @@ import yaml
 from torch import nn
 
 from .inputs import TimeSeries
-from .pde_base import PDEBase, PDEConfig
+from .pde_base import PDEBase, PDEConfig, _holds
 from .sensors import Sensor, SensorMisfit, sensor_misfit
 from .symbolic import CompiledExpression, compile_expression, derivative_name, split_derivative
 from .unknowns import UnknownFunction
@@ -590,9 +591,16 @@ class CustomPDE(PDEBase):
         model: Mapping[str, Any] | None = None,
         normalize: bool = False,
         derivatives: str = "auto",
+        conditions: str = "loss",
         **training: Any,
     ):
         """A :class:`~pinnrl.training.trainer.PDETrainer` for this problem with packaged defaults.
+
+        ``conditions="built_in"`` puts the initial and boundary data into the
+        network's output, ``u = g + d N``, where they hold exactly and need no
+        loss weight (:meth:`~pinnrl.pdes.pde_base.PDEBase.build_in`): the
+        initial line always, the dirichlet sides in one space dimension. The
+        residual is then differentiated by autograd.
 
         ``derivatives="auto"`` (the default) takes the residual's derivatives
         from the compiled kernel of :mod:`pinnrl.native` instead of autograd,
@@ -636,6 +644,7 @@ class CustomPDE(PDEBase):
             training_cfg["mode"] = "inverse"
         architecture = architecture or self._architecture
         model = dict(model or {})
+        model.setdefault("conditions", conditions)
         if derivatives not in ("auto", "autograd", "native"):
             raise ValueError(f"derivatives must be 'auto' or 'autograd', not {derivatives!r}")
         self.derivatives = derivatives
@@ -917,6 +926,7 @@ class CustomPDE(PDEBase):
         inner = getattr(model, "model", None)
         if (
             after is None
+            or getattr(model, "conditions", None) is not None  # u = g + d N: autograd
             or getattr(self, "derivatives", "auto") == "autograd"
             or not isinstance(inner, FeedForwardNetwork)
             or not hasattr(model, "scaled")
@@ -1149,13 +1159,56 @@ class CustomPDE(PDEBase):
     def _has_boundary_terms(self) -> bool:
         return any(self._conditions_per_field().values())
 
+    def _side_conditions(self) -> list[Any]:
+        conditions = self._conditions_per_field()
+        return [(conditions.get(f) or {}).get("dirichlet") for f in self.fields]
+
+    def _initial_velocity(self, x: torch.Tensor) -> Any:
+        return self._evaluate_map(self._velocity, self._velocity_fn, x, None)
+
+    def build_in(self, model: Any) -> dict[str, Any]:
+        """As :meth:`PDEBase.build_in`, per field; reports a third condition left out."""
+        built = super().build_in(model)
+        # An equation of odd order 3 or more in x takes more conditions on one side than
+        # on the other (KdV: u on the left, u and u_x on the right).
+        axis = self.spatial_coordinates[0] if self.spatial_coordinates else None
+        orders = {
+            field: max(
+                (c.count(axis) for e in self._equations for f, c in e.derivatives if f == field),
+                default=0,
+            )
+            for field in self.fields
+        }
+        conditions = self._conditions_per_field()
+        for j, field in enumerate(self.fields):
+            order = orders[field]
+            with_slope = "neumann" in (conditions.get(field) or {})
+            if built["sides"][j] == (True, True) and order >= 3 and order % 2 and not with_slope:
+                warnings.warn(
+                    f"{field} has a derivative of order {order} in {axis}: the equation takes "
+                    f"{order} conditions there and two are built in. Without the others the "
+                    "built-in form made KdV 15 to 190 times less accurate (experiment D10, "
+                    "finding 63); give them, or use conditions='loss'.",
+                    stacklevel=2,
+                )
+        return built
+
     def _value_points_need_grad(self) -> bool:
         kinds = {k for conds in self._conditions_per_field().values() for k in conds}
         return bool(kinds & {"neumann", "periodic"}) or self.time_order >= 2
 
     def _boundary_loss(self, model: torch.nn.Module) -> torch.Tensor:
         """Mean loss over every condition on every face, per field when the conditions are."""
-        conditions = self._conditions_per_field()
+        held = _holds(model, "sides") or [None] * len(self.fields)  # dirichlet sides built in
+        per_field = self._conditions_per_field()
+        conditions = {
+            field: {
+                kind: options
+                for kind, options in (per_field.get(field) or {}).items()
+                if not (kind == "dirichlet" and held[j] is not None)
+            }
+            for j, field in enumerate(self.fields)
+        }
         if not any(conditions.values()):
             return torch.tensor(0.0, device=self.device)
         n = int(self._training_option("num_boundary_points", 100))
@@ -1207,7 +1260,7 @@ class CustomPDE(PDEBase):
 
     def _initial_loss(self, model: torch.nn.Module) -> torch.Tensor:
         """``u(x, t0) = u0(x)``, plus ``u_t(x, t0) = v0(x)`` for second order in time."""
-        if self.initial_condition is None:
+        if self.initial_condition is None or _holds(model, "initial"):
             return torch.tensor(0.0, device=self.device)
         n = int(self._training_option("num_initial_points", 100))
         x, t = self._seeded_points("initial", n)

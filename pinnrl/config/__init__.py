@@ -387,6 +387,9 @@ class ModelConfig:
     input_bounds: list[list[float]] | None = None
     output_scale: list[float] | None = None
     output_offset: list[float] | None = None
+    # "loss": the initial and boundary data are terms of the loss. "built_in": they are
+    # part of the network's output, u = g + d N (PDEBase.build_in), and hold exactly.
+    conditions: str = "loss"
 
     def __init__(
         self,
@@ -463,6 +466,8 @@ class ModelConfig:
         for key in _ARCHITECTURE_EXTRAS:
             if key in arch_cfg:
                 setattr(model, key, arch_cfg[key])
+        if model.conditions not in ("loss", "built_in"):
+            raise ValueError(f"conditions must be 'loss' or 'built_in', not {model.conditions!r}")
         return model
 
 
@@ -478,6 +483,7 @@ _ARCHITECTURE_EXTRAS = (
     "num_blocks",
     "latent_dim",
     "modes",
+    "conditions",
 )
 
 

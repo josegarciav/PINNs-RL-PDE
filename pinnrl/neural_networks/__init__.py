@@ -165,6 +165,10 @@ class PINNModel(BaseNetwork):
         #: (:mod:`pinnrl.native`) when it applies; set by ``build_trainer`` unless
         #: ``derivatives="autograd"``.
         self.native_values = False
+        #: ``conditions(x, out) -> u``: the initial and boundary data built into the output,
+        #: set by :meth:`pinnrl.pdes.pde_base.PDEBase.build_in`. ``built_in`` says which.
+        self.conditions = None
+        self.built_in = None
 
     def forward(self, x):
         """Forward pass of the model.
@@ -195,10 +199,13 @@ class PINNModel(BaseNetwork):
         ):
             x = x.to(self._out_scale.dtype)  # the network's precision, whatever the points' is
         if not self.scaled:
-            return self.model(x)
-        if self._in_lo is not None:
-            x = 2.0 * (x - self._in_lo) / self._in_span - 1.0
-        return self._out_offset + self._out_scale * self.model(x)
+            out = self.model(x)
+        else:
+            z = x if self._in_lo is None else 2.0 * (x - self._in_lo) / self._in_span - 1.0
+            out = self._out_offset + self._out_scale * self.model(z)
+        if self.conditions is not None:
+            out = self.conditions(x, out)  # u = g + d N: the data hold exactly
+        return out
 
     def jets(self, x, derivatives=()):
         """Value and derivatives by the compiled kernel, or ``None`` when it does not apply.
@@ -221,6 +228,8 @@ class PINNModel(BaseNetwork):
 
         layers = getattr(self.model, "layers", None)
         if not isinstance(self.model, FeedForwardNetwork) or layers is None:
+            return None
+        if self.conditions is not None:  # u = g + d N is not the stack the kernel compiles
             return None
         if x.device.type != "cpu" or x.dtype != torch.float32 or not native.available():
             return None

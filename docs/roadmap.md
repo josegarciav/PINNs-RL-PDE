@@ -89,6 +89,17 @@ First measurements (one core, three seeds, heat, Burgers and KdV): at 60 s Leven
 - **Jacobian $J = \partial\rho/\partial\theta$**: exact, checked against autograd on fourteen kinds of problem (systems, inverse problems, unknown functions, third and mixed derivatives, two space dimensions).
 - **Not yet**: $J$ from the compiled step; the filter choosing its rows; a timing against the prototype.
 
+**R3 is in the package, on autograd** ([Training](training.md#options-and-defaults)): `conditions="built_in"`.
+
+$$
+u_\theta = g + d\,N_\theta
+$$
+
+- **$g$**: takes the data's values. **$d$**: zero where data are given.
+- **Built in**: the initial line (and $u_t$ for second order in time); Dirichlet sides in one space dimension, both or one, per field.
+- **Still in the loss**: Neumann and periodic sides; sides in two or more space dimensions.
+- **Not yet**: the compiled step for $g + d\,N_\theta$; a built-in slope for third-order equations (KdV's third condition); distance functions for sides in more dimensions.
+
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.
 
 ### R6. A network designed for the loop

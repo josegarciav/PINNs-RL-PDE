@@ -2,6 +2,7 @@
 
 import math
 import os
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -55,6 +56,24 @@ def _as_scalar(name: str, value: Any) -> float | None:
             )
         value = value[0]
     return float(value)
+
+
+class _BuiltIn:
+    """``u = g + d N`` for one problem: what :meth:`PDEBase.build_in` puts on a network."""
+
+    def __init__(self, pde: "PDEBase", initial: bool, sides: list[Any]):
+        self.pde, self.initial, self.sides = pde, initial, sides
+
+    def __deepcopy__(self, memo: dict) -> "_BuiltIn":
+        return self  # a copy of the network shares the problem
+
+    def __call__(self, z: torch.Tensor, n: torch.Tensor) -> torch.Tensor:
+        return self.pde._built_in_output(z, n, self.initial, self.sides)
+
+
+def _holds(model: Any, what: str) -> Any:
+    """What ``model`` holds exactly of ``what`` (``"initial"`` or ``"sides"``), if anything."""
+    return (getattr(model, "built_in", None) or {}).get(what)
 
 
 class PDEBase:
@@ -536,12 +555,160 @@ class PDEBase:
         right = float(options.get("right", value))
         return torch.full_like(t, left), torch.full_like(t, right)
 
+    # ------------------------------------------------ conditions built into the network
+    def _initial_velocity(self, x: torch.Tensor) -> Any:
+        """``u_t(x, t0)`` of a problem of second order in time."""
+        return float(self.config.initial_condition.get("velocity", 0.0))
+
+    def _side_conditions(self) -> list[Any]:
+        """Per output, the dirichlet options of its faces, or ``None`` without any."""
+        outputs = int(self.config.output_dim or 1)
+        return [(self.boundary_conditions or {}).get("dirichlet")] * outputs
+
+    def build_in(self, model: Any) -> dict[str, Any]:
+        """Build the initial and boundary data into ``model``'s output, so they hold exactly.
+
+            u = g + d N
+
+        - ``N``: the network's output until now.
+        - ``g``: a function that takes the data's values.
+        - ``d``: a function that is zero where the data are given, so ``N`` cannot change them.
+
+        With ``tau = (t - t0) / (t1 - t0)`` and ``xi = (x - x_lo) / (x_hi - x_lo)``:
+
+        - **The initial line**, for every problem with an initial condition: ``g = u0(x)``,
+          ``d = tau``. Second order in time: ``g = u0 + (t - t0) v0``, ``d = tau^2``, so
+          ``u_t(x, t0) = v0`` holds too.
+        - **The sides**, in one space dimension, per field with a dirichlet value ``b``:
+          both faces, ``g += (1 - xi) (b_lo - g_lo) + xi (b_hi - g_hi)`` and ``d *= 4 xi (1 - xi)``;
+          one face (an inlet), ``g += b_lo - g_lo`` and ``d *= xi``.
+        - Everything else (neumann and periodic sides, sides in two or more space
+          dimensions) stays in the loss.
+
+        The loss terms of what is built in are dropped: no weight balances them against
+        the equation. Returns what was built in, ``{"initial": bool, "sides": [...]}`` with
+        per field ``None`` or ``(lower face, upper face)``; ``model.built_in`` keeps it.
+
+        Raises:
+            ValueError: When the problem has nothing that can be built in.
+        """
+        outputs = int(self.config.output_dim or 1)
+        dim = int(self.dimension)
+        t0, t1 = (float(v) for v in self.time_domain)
+        initial = self.initial_condition is not None and t1 > t0
+        sides: list[Any] = [None] * outputs
+        if int(getattr(self, "_n_physical", dim)) == 1:
+            lo, hi = self.domain[0]
+            probe = torch.zeros(1, dim, device=self.device)
+            x_lo, x_hi = probe.clone(), probe.clone()
+            x_lo[:, 0], x_hi[:, 0] = lo, hi
+            t = torch.full((1, 1), t0, device=self.device)
+            for j, options in enumerate(self._side_conditions()[:outputs]):
+                if options is None:
+                    continue
+                b_lo, b_hi = self._dirichlet_values(options, x_lo, x_hi, t)
+                if b_lo is not None or b_hi is not None:
+                    sides[j] = (options, b_lo is not None, b_hi is not None)
+        if not initial and not any(sides):
+            raise ValueError(
+                f"{type(self).__name__}: nothing to build in. It needs an initial condition, "
+                "or dirichlet values on the sides of a problem in one space dimension."
+            )
+        model.conditions = _BuiltIn(self, initial, sides)
+        model.built_in = {
+            "initial": initial,
+            "sides": [None if side is None else side[1:] for side in sides],
+        }
+        if initial and any(sides):
+            self._warn_if_corners_disagree(model)
+        return model.built_in
+
+    def _warn_if_corners_disagree(self, model: Any) -> None:
+        """The sides are exact; the initial line is, when the data agree at the corners."""
+        dim = int(self.dimension)
+        t0 = float(self.time_domain[0])
+        gen = torch.Generator().manual_seed(0)
+        lo = torch.tensor([float(b[0]) for b in self.domain])
+        hi = torch.tensor([float(b[1]) for b in self.domain])
+        x = (lo + (hi - lo) * torch.rand(64, dim, generator=gen)).to(self.device)
+        t = torch.full((64, 1), t0, device=self.device)
+        assert self.initial_condition is not None
+        with torch.no_grad():
+            want = self.initial_condition(x, t)
+            zero = torch.zeros(64, int(self.config.output_dim or 1), device=self.device)
+            got = model.conditions(torch.cat([x, t], dim=1), zero)
+        gap = float((got - want).abs().max())
+        if gap > 1e-6 * max(1.0, float(want.abs().max())):
+            warnings.warn(
+                f"The initial and boundary data disagree at the corners by up to {gap:.2g}: "
+                "the built-in form holds the sides exactly and the initial line up to that.",
+                stacklevel=3,
+            )
+
+    def _built_in_output(
+        self, z: torch.Tensor, n: torch.Tensor, initial: bool, sides: list[Any]
+    ) -> torch.Tensor:
+        """``g + d n`` at the points ``z`` (see :meth:`build_in`)."""
+        dim = int(self.dimension)
+        x, t = z[:, :dim], z[:, dim : dim + 1]
+        outputs = n.shape[1]
+        t0, t1 = (float(v) for v in self.time_domain)
+
+        def base(points: torch.Tensor) -> Any:
+            """``u0`` (and ``(t - t0) v0``) at ``points``, the time of ``z``."""
+            if not initial:
+                return 0.0
+            assert self.initial_condition is not None
+            value = self.initial_condition(points, torch.full_like(t, t0))
+            if self.time_order >= 2:
+                value = value + (t - t0) * self._initial_velocity(points)
+            return value
+
+        def column(value: Any, j: int) -> Any:
+            wide = isinstance(value, torch.Tensor) and value.dim() == 2 and value.shape[1] > 1
+            return value[:, j : j + 1] if wide else value
+
+        lift = base(x)
+        in_time = ((t - t0) / (t1 - t0)) ** max(int(self.time_order), 1) if initial else 1.0
+        if any(sides):
+            lo, hi = self.domain[0]
+            xi = (x[:, :1] - lo) / (hi - lo)
+            x_lo = torch.cat([torch.full_like(x[:, :1], lo), x[:, 1:]], dim=1)
+            x_hi = torch.cat([torch.full_like(x[:, :1], hi), x[:, 1:]], dim=1)
+            lift_lo, lift_hi = base(x_lo), base(x_hi)
+        g, d = [], []
+        for j in range(outputs):
+            g_j = column(lift, j) + torch.zeros_like(n[:, :1])
+            d_j = in_time + torch.zeros_like(n[:, :1])
+            if sides[j] is not None:
+                options, has_lo, has_hi = sides[j]
+                b_lo, b_hi = self._dirichlet_values(options, x_lo, x_hi, t)
+                if has_lo and has_hi:
+                    g_j = g_j + (1.0 - xi) * (column(b_lo, j) - column(lift_lo, j))
+                    g_j = g_j + xi * (column(b_hi, j) - column(lift_hi, j))
+                    d_j = d_j * 4.0 * xi * (1.0 - xi)
+                elif has_lo:
+                    g_j = g_j + column(b_lo, j) - column(lift_lo, j)
+                    d_j = d_j * xi
+                else:
+                    g_j = g_j + column(b_hi, j) - column(lift_hi, j)
+                    d_j = d_j * (1.0 - xi)
+            g.append(g_j)
+            d.append(d_j)
+        return torch.cat(g, dim=1) + torch.cat(d, dim=1) * n
+
     def _boundary_loss(self, model: torch.nn.Module) -> torch.Tensor:
         """Mean loss over every configured condition on every face."""
-        if not self.boundary_conditions:
+        held = (_holds(model, "sides") or [None])[0] is not None  # dirichlet built in
+        kinds = {
+            kind: options
+            for kind, options in (self.boundary_conditions or {}).items()
+            if not (held and kind == "dirichlet")
+        }
+        if not kinds:
             return torch.tensor(0.0, device=self.device)
         n = int(self._training_option("num_boundary_points", 100))
-        needs_grad = "neumann" in self.boundary_conditions or "periodic" in self.boundary_conditions
+        needs_grad = "neumann" in kinds or "periodic" in kinds
         terms = []
         for axis, x_lo, x_hi, t in self._seeded_points("boundary", n):
             x_lo = x_lo.clone().requires_grad_(needs_grad)
@@ -554,7 +721,7 @@ class PDEBase:
             if needs_grad:
                 du_lo = self._grad(u_lo, x_lo)[:, axis : axis + 1]
                 du_hi = self._grad(u_hi, x_hi)[:, axis : axis + 1]
-            for kind, options in self.boundary_conditions.items():
+            for kind, options in kinds.items():
                 if kind == "dirichlet":
                     g_lo, g_hi = self._dirichlet_values(options, x_lo.detach(), x_hi.detach(), t)
                     terms += [u_lo - g_lo, u_hi - g_hi]
@@ -567,7 +734,7 @@ class PDEBase:
 
     def _initial_loss(self, model: torch.nn.Module) -> torch.Tensor:
         """``u(x, t0) = u0(x)``, plus ``u_t(x, t0) = velocity`` when ``time_order == 2``."""
-        if self.initial_condition is None:
+        if self.initial_condition is None or _holds(model, "initial"):
             return torch.tensor(0.0, device=self.device)
         n = int(self._training_option("num_initial_points", 100))
         x, t = self._seeded_points("initial", n)
@@ -1019,6 +1186,8 @@ class PDEBase:
         ("initial", 0): u}``, or ``{}`` when the terms evaluate the network themselves.
         """
         if not getattr(model, "native_values", False) or self._value_points_need_grad():
+            return {}
+        if getattr(model, "built_in", None):  # some of these terms are gone; no kernel either
             return {}
         groups: list[tuple[tuple[str, int], list[torch.Tensor]]] = []
         if self._has_boundary_terms():

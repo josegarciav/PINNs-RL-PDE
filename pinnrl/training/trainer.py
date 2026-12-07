@@ -153,6 +153,9 @@ class PDETrainer:
         self.pde = pde
         self.config = config
         self.validation_frequency = config.training.validation_frequency
+        wanted = getattr(getattr(config, "model", None), "conditions", "loss")
+        if wanted == "built_in" and getattr(self.model, "conditions", None) is None:
+            pde.build_in(self.model)  # u = g + d N: the initial and boundary data hold exactly
 
         # Setup logging up-front so optimizer init can warn through self.logger.
         self._setup_logging()

@@ -1,6 +1,7 @@
 """The loss as rows and a Jacobian (pinnrl.training.least_squares), and Levenberg-Marquardt."""
 
 import math
+import warnings
 
 import pytest
 import torch
@@ -329,6 +330,16 @@ def test_levenberg_marquardt_refuses_what_it_cannot_use():
         next(trainer.model.parameters()).fill_(float("nan"))
     with pytest.raises(FloatingPointError):
         optimizer.step(x, t)
+
+
+def test_levenberg_marquardt_warns_about_a_large_network(monkeypatch):
+    pde, trainer, x, t = _build("heat")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        LevenbergMarquardt(pde, trainer.model)
+    monkeypatch.setattr(LevenbergMarquardt, "LARGE", 10)
+    with pytest.warns(UserWarning, match="few thousand weights"):
+        LevenbergMarquardt(pde, trainer.model)
 
 
 def test_rows_without_their_counts():

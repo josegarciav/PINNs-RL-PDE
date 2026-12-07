@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -94,6 +95,7 @@ class _TaylorModel(torch.nn.Module):
     """
 
     native_values = False  # the problem must not batch its value points through a kernel
+    built_in: Any = None  # the real network's: which data terms the loss drops
 
     def __init__(self, jet_of: Callable[[int, torch.Tensor], tuple[list, torch.Tensor]]):
         super().__init__()
@@ -245,6 +247,7 @@ class Linearization:
                 "A least-squares optimizer needs fixed loss weights (no adaptive weighting)."
             )
         stand_in = _TaylorModel(jet_of)
+        stand_in.built_in = getattr(self.model, "built_in", None)  # the terms the loss drops
         blocks: list[tuple[torch.Tensor, torch.Tensor]] = []
 
         def record(error: torch.Tensor) -> torch.Tensor:
@@ -580,10 +583,21 @@ class LevenbergMarquardt(torch.optim.Optimizer):
     ``step(x, t)`` takes the collocation points; it returns the loss terms before the step.
     """
 
+    #: Above this many weights the Jacobian of 2,000 rows takes over 0.3 GB.
+    LARGE = 20_000
+
     def __init__(self, pde: Any, model: Any, damping: float = 1e-3, tries: int = 8):
         if damping <= 0:
             raise ValueError("The damping must be positive.")
         self.linearization = Linearization(pde, model)
+        size = self.linearization.size
+        if size > self.LARGE:
+            warnings.warn(
+                f"Levenberg-Marquardt keeps a Jacobian of rows x {size} weights "
+                f"({8e-6 * size:.1f} GB per 1,000 rows). It is meant for networks of a few "
+                "thousand weights, such as hidden_dims=[32, 32, 32].",
+                stacklevel=2,
+            )
         super().__init__(self.linearization.parameters, {"lr": 1.0, "damping": float(damping)})
         self.tries = int(tries)
         self.rejected = 0  # steps undone since the start
@@ -681,8 +695,8 @@ class KalmanFilter(torch.optim.Optimizer):
         size = self.linearization.size
         if size > self.MAX_SIZE:
             raise ValueError(
-                f"The filter keeps a covariance of {size} x {size} weights; "
-                f"use a network of at most {self.MAX_SIZE}, or optimizer 'lm'."
+                f"The filter keeps a covariance of {size} x {size} weights; use a network "
+                f"of at most {self.MAX_SIZE}, such as hidden_dims=[32, 32, 32], or optimizer 'lm'."
             )
         super().__init__(self.linearization.parameters, {"lr": 1.0})
         self.prior, self.memory, self.shortest, self.cap = prior, memory, shortest, cap
