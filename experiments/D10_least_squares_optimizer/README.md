@@ -897,16 +897,19 @@ The figures are `results/runs_3x32.png`, `results/long/runs_3x32.png`, `results/
     | Late error | Cap $10^{8}$ | $10^{12}$ | $10^{16}$ | $10^{20}$ | $10^{24}$ | Steps at the cap, $10^{12}$ |
     |---|---|---|---|---|---|---|
     | Heat `@hard` (steps 2,250 to 3,000) | 1.5e-08 | 2.4e-10 | 5.4e-12 | 3.2e-13 | 2.8e-13 | 26 % |
-    | KdV `@hardx` (4,750 to 6,000) | | 7.6e-08 | | 3.0e-08 | | 23 % |
+    | Heat, data in the loss (4,750 to 6,000) | | 1.5e-10 | | 2.0e-11 | | |
+    | KdV `@hardx` (4,750 to 6,000) | | 7.6e-08 | 3.5e-08 | 3.0e-08 | | 23 % |
     | Allen–Cahn `@hard` (4,750 to 6,000) | | 5.2e-06 | | 1.8e-06 | | 3 % |
     | Burgers `@hard` (4,750 to 6,000) | | 8.1e-05 | | 2.8e-05 | | 0 |
 
-    - **Heat**: each 4 decades of cap lower the floor 62, 44 and 17 times, up to $10^{20}$. At $10^{24}$ no variance reaches the cap in 3,000 steps and the floor is 2.8e-13. The best baseline with the same network (self-scaled Broyden `@hard`) stops at 2.0e-11 from 4,750 to 8,000 steps: the filter is 60 times below it, by steps.
-    - **KdV and Allen–Cahn**: 2.5 and 2.9 times lower. KdV's late error is mostly jitter (finding 69), which the cap does not touch.
+    - **Heat**: each 4 decades of cap lower the floor 62, 44 and 17 times, up to $10^{20}$. At $10^{24}$ and at $10^{28}$ no variance reaches the cap in 3,000 steps: the two runs are the same, 2.8e-13. The best baseline with the same network (self-scaled Broyden `@hard`) stops at 2.0e-11 from 4,750 to 8,000 steps: the filter is 60 times below it, by steps.
+    - **Heat with the data in the loss**: 7.5 times lower, 1.5e-10 to 2.0e-11. It stays 60 times above the run with the data built in.
+    - **KdV and Allen–Cahn**: 2.5 and 2.9 times lower. KdV has most of it by $10^{16}$; its late error is mostly jitter (finding 69), which the cap does not touch.
     - **Burgers**: the cap is never reached at $10^{12}$, so the 2.9 times is not the cap. The two forms differ by round-off alone and the runs part.
     - **No cost**: 0 or 1 batch refused in every run, as before.
     - **In the package**: `optimizer: filter` carries $S$ and its `cap` is $10^{20}$. Heat with the data built in ends at 9.8e-13 in place of 5.9e-10 after 3,000 steps.
-    - **Not shown**: one seed; the timed comparison; heat with the data in the loss, KdV at $10^{16}$ and heat at $10^{28}$ were still running.
+    - **Rows screened from more** (`filter64g25xg2p8@hard`, cap $10^{12}$): no better than `xg4@hard`. Heat 9.0e-11 against 7.1e-11, Burgers 6.9e-06 against 4.1e-06, KdV 4.7e-06 against 1.3e-06, the sharp Burgers 6.2e-02 against 2.9e-03. Dropped.
+    - **Not shown**: one seed; the timed comparison.
 
 73. **A bar from the weights does not carry over; the error equation in random features does** (in the package, 3 × 32, Levenberg–Marquardt, seed 0). Finding 70 said to build the Laplace bar. On the package's networks it fails its own test:
 
