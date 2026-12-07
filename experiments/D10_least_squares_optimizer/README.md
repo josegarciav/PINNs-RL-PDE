@@ -73,7 +73,26 @@ python $D/run.py --budget 180 --seeds 3 --problems allen_cahn --out $D/results/f
 python $D/run.py --budget 180 --seeds 3 --problems burgers_sharp --out $D/results/fronts \
     --methods lm filter64g25 filter64g25m adam0_ssbroyden adam10_ssbroyden
 python $D/plot.py $D/results/fronts/runs_3x32.json
+python $D/run.py --budget 180 --seeds 3 --out $D/results/baselines \
+    --methods lmrad adam0_ssbroydenrad filter64g25t filter64g25tradw filter64g25xg4
+python $D/run.py --budget 180 --seeds 3 --problems allen_cahn burgers_sharp --out $D/results/fronts \
+    --methods lmrad adam0_ssbroydenrad filter64g25t filter64g25tradw filter64g25xg4
+python $D/bar.py filter64g25 filter64g25tradw filter64g25xg4
+python $D/run.py --by-steps --budget 6000 --every 250 --seeds 1 --problems burgers_sharp \
+    --methods filter64g25xg4@hard --out $D/results/screens/burgers_sharp_filter64g25xg4_hard
 ```
+
+Names of the later methods (findings 53–62):
+
+- **`lmrad`, `adam0_ssbroydenrad`**: the method on points redrawn from the residual (RAD).
+- **`filter64g25`**: the filter, batches of 64, growing memory. Then, in this order:
+  - **`t`**: the step limit on the change in $u$.
+  - **`xg4`**: equation rows chosen by residual and uncertainty from 4 times as many. **`x4`**: by information alone. **`xr4`**: the largest residuals. **`xg2p8`**: 2 times as many, screened from 8.
+  - **`rad`, `radw`**: rows drawn from a residual pool; `w` weights them back to the uniform loss.
+  - **`a20`**: the mean of the last twentieth of the weights is graded.
+- **`@hard`**: the initial and boundary data built into the network. **`@hardic`**: the initial line only. **`@sin`**: $\sin$ in place of $\tanh$. Joined by `+`.
+- **`--by-steps`**: the budget and `--every` count steps, not seconds. A run is then the same on any machine.
+- **`bar.py`**: a method's error over the best baseline's at each reading.
 
 ## Results
 
@@ -241,6 +260,7 @@ Every method run fresh, in three sessions on the same day, all on mains power wi
 | heat | Levenberg–Marquardt, points drawn from the residual | 2.8e-05 (1e-05–5e-05) | 4.0e-06 (2e-06–5e-06) | 4.5e-07 (4e-07–7e-07) | 1.6e-07 (2e-07–2e-07) | 1.2e-07 | 1451 |
 | heat | M3 filter, growing memory, a step limit on the change in u | 2.0e-06 (1e-06–2e-06) | 5.1e-09 (4e-09–2e-08) | 2.6e-09 (2e-09–3e-09) | 1.3e-09 (1e-09–2e-09) | 1.4e-09 | 9617 |
 | heat | The same, rows drawn from the residual with importance weights | 1.6e-06 (1e-06–2e-06) | 9.3e-09 (2e-09–2e-08) | 2.3e-09 (2e-09–2e-09) | 1.5e-09 (8e-10–2e-09) | 1.1e-09 | 9333 |
+| heat | M3 filter, growing memory, rows chosen by residual and uncertainty | 8.3e-06 (6e-06–9e-06) | 6.0e-09 (6e-09–7e-09) | 5.0e-09 (4e-09–5e-09) | 1.0e-09 (5e-10–2e-09) | 6.7e-10 | 6259 |
 | burgers | Levenberg–Marquardt | 6.1e-02 (2e-02–1e-01) | 2.3e-03 (8e-04–4e-03) | 1.1e-03 (7e-04–6e-03) | 1.0e-03 (4e-04–2e-03) | 1.1e-03 | 1417 |
 | burgers | M3 filter, memory of 1 batch in 25 seen, at least 20 | 5.4e-02 (2e-02–2e-01) | 1.5e-03 (6e-04–6e-03) | 2.5e-04 (2e-04–3e-04) | 9.6e-05 (5e-05–2e-04) | 5.6e-05 | 11018 |
 | burgers | The filter for 30 s, then self-scaled Broyden | 5.4e-02 (2e-02–2e-01) | 1.8e-03 (2e-04–6e-03) | 4.0e-03 (3e-03–1e-02) | 5.4e-03 (3e-03–6e-03) | 1.6e-03 | 7340 |
@@ -256,6 +276,7 @@ Every method run fresh, in three sessions on the same day, all on mains power wi
 | burgers | Levenberg–Marquardt, points drawn from the residual | 3.1e-02 (1e-02–1e-01) | 8.4e-04 (7e-04–1e-03) | 2.0e-04 (1e-04–2e-04) | 5.2e-05 (3e-05–6e-05) | 4.2e-05 | 1375 |
 | burgers | M3 filter, growing memory, a step limit on the change in u | 5.6e-02 (5e-02–1e-01) | 1.7e-03 (1e-03–4e-03) | 3.6e-04 (2e-04–7e-04) | 9.2e-05 (3e-05–6e-04) | 4.4e-05 | 9701 |
 | burgers | The same, rows drawn from the residual with importance weights | 1.8e-01 (2e-01–2e-01) | 2.8e-04 (1e-04–4e-04) | 5.5e-05 (3e-05–8e-05) | 1.5e-05 (1e-05–5e-05) | 1.3e-05 | 9282 |
+| burgers | M3 filter, growing memory, rows chosen by residual and uncertainty | 6.5e-02 (2e-02–1e-01) | 1.4e-04 (1e-04–6e-04) | 3.1e-05 (2e-05–5e-05) | 1.0e-05 (9e-06–2e-05) | 8.9e-06 | 6381 |
 | kdv | Levenberg–Marquardt | 1.4e-04 (1e-04–5e-04) | 9.7e-06 (5e-06–1e-05) | 4.8e-06 (2e-06–6e-06) | 1.3e-06 (5e-07–2e-06) | 8.9e-07 | 1111 |
 | kdv | M3 filter, memory of 1 batch in 25 seen, at least 20 | 6.8e-06 (6e-06–1e-05) | 8.6e-08 (6e-08–2e-07) | 8.3e-08 (3e-08–2e-07) | 1.1e-07 (8e-08–1e-07) | 2.8e-08 | 8932 |
 | kdv | The filter for 30 s, then self-scaled Broyden | 8.6e-06 (7e-06–1e-05) | 9.0e-08 (5e-08–1e-07) | 2.0e-07 (5e-08–2e-07) | 3.8e-08 (3e-08–1e-07) | 1.5e-08 | 6664 |
@@ -271,6 +292,7 @@ Every method run fresh, in three sessions on the same day, all on mains power wi
 | kdv | Levenberg–Marquardt, points drawn from the residual | 1.4e-04 (9e-05–6e-04) | 5.2e-06 (5e-06–1e-05) | 2.3e-06 (2e-06–6e-06) | 1.2e-06 (1e-06–1e-06) | 8.1e-07 | 1075 |
 | kdv | M3 filter, growing memory, a step limit on the change in u | 1.8e-05 (2e-05–1e-04) | 1.5e-07 (6e-08–2e-07) | 5.7e-08 (5e-08–2e-07) | 1.6e-08 (4e-09–1e-07) | 9.2e-09 | 7962 |
 | kdv | The same, rows drawn from the residual with importance weights | 1.8e-05 (2e-05–5e-05) | 2.1e-07 (1e-07–4e-07) | 7.9e-08 (3e-08–1e-07) | 2.2e-08 (2e-08–5e-08) | 2.6e-08 | 7657 |
+| kdv | M3 filter, growing memory, rows chosen by residual and uncertainty | 8.8e-05 (7e-05–9e-05) | 1.4e-07 (3e-08–2e-07) | 4.2e-08 (4e-08–1e-07) | 4.3e-08 (4e-08–1e-07) | 8.9e-08 | 5400 |
 
 With Adam for 30 % of the budget the Adam phase lasts 54 s, so those self-scaled rows at 10 s and 30 s are Adam's. Steps count the second method only, for the methods made of two.
 
@@ -290,6 +312,7 @@ With Adam for 30 % of the budget the Adam phase lasts 54 s, so those self-scaled
 | allen_cahn | Levenberg–Marquardt, points drawn from the residual | 5.4e-01 (5e-01–5e-01) | 4.0e-02 (3e-02–7e-02) | 2.2e-03 (2e-03–3e-03) | 1.4e-04 (1e-04–1e-04) | 1.0e-04 | 1375 |
 | allen_cahn | M3 filter, growing memory, a step limit on the change in u | 4.1e-02 (3e-02–6e-02) | 3.4e-05 (2e-05–5e-05) | 1.7e-05 (1e-05–2e-05) | 1.6e-05 (1e-05–2e-05) | 1.4e-05 | 10071 |
 | allen_cahn | The same, rows drawn from the residual with importance weights | 4.2e-02 (3e-02–6e-02) | 1.8e-05 (2e-05–3e-05) | 9.0e-06 (7e-06–1e-05) | 4.6e-06 (3e-06–7e-06) | 4.2e-06 | 9135 |
+| allen_cahn | M3 filter, growing memory, rows chosen by residual and uncertainty | 7.0e-02 (6e-02–9e-02) | 7.0e-05 (5e-05–1e-04) | 1.9e-05 (7e-06–2e-05) | 6.1e-06 (5e-06–9e-06) | 5.3e-06 | 6237 |
 | burgers_sharp | Levenberg–Marquardt | 2.4e-01 (1e-01–3e-01) | 1.4e-01 (9e-02–2e-01) | 1.5e-01 (7e-02–2e-01) | 1.5e-01 (7e-02–2e-01) | 5.5e-02 | 1410 |
 | burgers_sharp | M3 filter, memory of 1 batch in 25 seen, at least 20 | 3.1e-01 (3e-01–5e-01) | 7.9e-01 (5e-01–1e+00) | 9.4e-01 (8e-01–2e+00) | 9.5e-01 (9e-01–1e+00) | 1.1e+00 | 11513 |
 | burgers_sharp | M3 filter, growing memory, the full loss's weighting (10) | 1.7e-01 (2e-01–3e-01) | 2.1e-01 (2e-01–1e+00) | 1.7e-01 (2e-01–1e+00) | 1.4e-01 (9e-02–1e+00) | 1.0e+00 | 11270 |
@@ -299,6 +322,7 @@ With Adam for 30 % of the budget the Adam phase lasts 54 s, so those self-scaled
 | burgers_sharp | Levenberg–Marquardt, points drawn from the residual | 3.3e-01 (3e-01–4e-01) | 7.5e-02 (7e-02–2e-01) | 8.5e-03 (6e-03–1e-02) | 1.5e-03 (6e-04–2e-03) | 1.1e-03 | 1319 |
 | burgers_sharp | M3 filter, growing memory, a step limit on the change in u | 2.6e-01 (2e-01–3e-01) | 2.5e-01 (2e-01–3e-01) | 2.6e-01 (2e-01–3e-01) | 2.8e-01 (2e-01–5e-01) | 2.5e-01 | 9901 |
 | burgers_sharp | The same, rows drawn from the residual with importance weights | 3.2e-01 (3e-01–3e-01) | 3.1e-01 (2e-01–4e-01) | 3.0e-01 (1e-01–4e-01) | 3.3e-01 (3e-01–1e+00) | 1.2e+00 | 9132 |
+| burgers_sharp | M3 filter, growing memory, rows chosen by residual and uncertainty | 4.4e-01 (3e-01–6e-01) | 1.7e-01 (1e-01–3e-01) | 2.9e-01 (2e-01–4e-01) | 3.2e-01 (2e-01–5e-01) | 3.2e-01 | 6106 |
 
 All on mains power with Low Power Mode off, but not on an idle machine: ordinary desktop use ran alongside. Because the training path does not depend on the clock except through the length of a timed Adam phase, the step count of a rerun measures its speed; runs found more than 10 % slow were rerun. One was slow twice and is kept: Adam then self-scaled Broyden on Allen–Cahn, seed 2, at 0.85 of full speed (5,104 steps against 5,975).
 
@@ -545,6 +569,93 @@ The figures are `results/runs_3x32.png`, `results/long/runs_3x32.png`, `results/
     - **Burgers**: 1.3e-05 over the last 30 s, against 2.3e-05 for Broyden with residual points and 5.6e-05 for the plain filter. It is slow at first: 0.18 at 10 s, where the plain filter is at 0.054.
     - **Allen–Cahn**: it wins back most of what the step limit cost (4.2e-06 against 1.4e-05; the plain filter 3.3e-06) and leads every baseline at every reading.
     - **Sharp Burgers**: two seeds of three break down after 120 s and end at 1.0 and 1.3, so the step limit does not hold there with these rows. Why is not tested.
+59. **The filter can choose its own rows, and on Burgers that puts it ahead of every baseline from 30 s.** Each step draws 4 times the equation rows it needs (192 for 48) and keeps the ones a greedy rule picks, one at a time:
+
+    $$
+    j^\star = \arg\max_j \frac{\tilde r_j^{\,2}\, s_j}{s_j + 1}, \qquad s_j = J_j \tilde P J_j^\top
+    $$
+
+    - **$\tilde r_j$**: row $j$'s residual after the rows already picked have been applied (its innovation).
+    - **$s_j$**: row $j$'s predicted variance, with $\tilde P$ the covariance given those rows.
+    - **The score** is the first-order fall of row $j$'s square when it is measured: residual and uncertainty together.
+    - **How**: a pivoted Cholesky factorization of the candidates' $J P J^\top + I$ (208 by 208, `pick_rows`). A neighbour of a picked row loses its score, so the batch spreads. The initial and boundary rows are always kept.
+    - **Why**: the windup of finding 51 is what recursive least squares calls a lack of persistent excitation, directions that no row measures. A PINN can choose its rows.
+
+    No step limit, no residual pool, no importance weights. Mean over the last 30 s, median of three seeds:
+
+    | Equation | Filter | Rows chosen | Best baseline | Steps, rows chosen |
+    |---|---|---|---|---|
+    | Heat | 9.6e-10 | 6.7e-10 | 2.0e-10 | 6,259 against 10,892 |
+    | Burgers | 5.6e-05 | 8.9e-06 | 2.3e-05 | 6,381 against 11,018 |
+    | KdV | 2.8e-08 | 8.9e-08 | 3.4e-10 | 5,400 against 8,932 |
+    | Allen–Cahn | 3.3e-06 | 5.3e-06 | 9.1e-06 | 6,237 against 10,792 |
+    | Burgers, $\nu = 0.003/\pi$ | 1.1 | 0.32 | 1.1e-03 | 6,106 against 11,513 |
+
+    - **Burgers**: all three seeds end between 6.3e-06 and 1.0e-05. Its error over the best baseline's is 2.1 at 10 s, then 0.17, 0.30, 0.40, 0.72 and 0.49 at 30, 60, 90, 120 and 180 s. The best baseline there is Levenberg–Marquardt and then self-scaled Broyden, both on residual points.
+    - **Allen–Cahn**: ahead of every baseline at every reading (0.01 to 0.69 of the best), and 1.6 times behind the plain filter at the end.
+    - **Heat**: level with the plain filter at the end and 2 times behind it at 20 s. Still 3.4 times behind self-scaled Broyden.
+    - **KdV**: 3 times worse than the plain filter, on two seeds of three.
+    - **Sharp Burgers**: no breakdown on any seed, without the step limit: 15 to 51 steps refused, against 412 to 2,471. It still stops near 0.3.
+    - **Cost**: 1.75 times per step, for the Jacobian and $P J^\top$ of 4 times the rows. By steps the gain on Burgers is 9 times at 6,000 steps (seed 0); by seconds it is 6.
+60. **What the choice needs: the residual gives the accuracy, the uncertainty stops the windup.** Screens by steps, not timed: seed 0, the geometric mean of the readings from 4,500 to 6,000 steps (`run.py --by-steps`).
+
+    | Equation rows | Heat | Burgers | KdV | Allen–Cahn | Sharp Burgers | Steps refused on the front |
+    |---|---|---|---|---|---|---|
+    | Uniform | 1.5e-09 | 8.6e-05 | 8.4e-08 | 3.3e-06 | 1.2 | 1,122 |
+    | Largest residuals, of 4 times | 1.2e-09 | 1.9e-05 | 1.4e-07 | 4.0e-06 | 1.1 | 402 |
+    | Most information, of 4 times | 1.3e-09 | 2.1e-05 | 4.8e-07 | 7.9e-05 | 0.37 | 4 |
+    | Residual and uncertainty, of 2 times | 1.9e-09 | 6.3e-05 | 5.4e-08 | 4.5e-06 | 1.1 | 1,620 |
+    | The same, the 2 times screened from 8 | 1.1e-09 | 1.3e-05 | 2.2e-08 | 8.5e-06 | 0.39 | 110 |
+    | Residual and uncertainty, of 4 times | 7.0e-10 | 1.0e-05 | 7.9e-08 | 7.4e-06 | 0.21 | 15 |
+
+    - **Largest residuals**: the 48 candidates with the largest $|r|$; no Jacobian of the others is needed.
+    - **Most information**: each pick is the largest $s_j$, which maximizes $\log\det(J_B P J_B^\top + I)$ over the batch $B$ (D-optimal design).
+    - **Screened**: 8 times as many points, of which 2 times are passed on, drawn by $|r| / \overline{|r|} + 1$ as RAD does.
+    - **The residual carries the Burgers gain**: 4.5 times of the 8.6.
+    - **The uncertainty carries the stability**: on the front only the rules that use it on 4 times the rows stop the breakdown (4 and 15 refused steps, against 402 with the residual alone). Information alone is 24 times worse on Allen–Cahn.
+    - Twice the rows are too few, unless screened by residual first.
+    - Steps refused are counted over 6,000 steps, 10,000 for uniform rows.
+61. **With the data built into the network, the filter that chooses its rows fits the sharp front.** By steps, seed 0, as in finding 60; timed runs are queued. The network is
+
+    $$
+    u = g + \tau\,(1 - s^2)\, N_\theta, \qquad g = u_0(x) + \tfrac{1-s}{2}\,\big(b(x_0, t) - u_0(x_0)\big) + \tfrac{1+s}{2}\,\big(b(x_1, t) - u_0(x_1)\big)
+    $$
+
+    - **$\tau$**: time from 0 to 1 across the window. **$s$**: $x$ from $-1$ to 1 across the domain.
+    - **$g$**: equals the initial data $u_0$ at $\tau = 0$ and the boundary data $b$ at $s = \pm 1$ (Lagaris et al., 1998; Sukumar and Srivastava, 2022).
+    - Every row of a batch is then an equation row, and no loss weight is left.
+
+    | | Heat | Burgers | KdV | Allen–Cahn | Sharp Burgers |
+    |---|---|---|---|---|---|
+    | Filter | 1.5e-09 | 8.6e-05 | 8.4e-08 | 3.3e-06 | 1.2 |
+    | Data built in | 1.7e-10 | 8.1e-05 | 1.6e-05 | 5.2e-06 | 0.10 |
+    | Rows chosen | 7.0e-10 | 1.0e-05 | 7.9e-08 | 7.4e-06 | 0.21 |
+    | Both | 7.5e-11 | 4.4e-06 | 1.2e-06 | 2.4e-06 | 8.3e-04 |
+
+    - **Sharp Burgers**: 3.7e-02 at 1,000 steps, 2.8e-03 at 2,000, 8.3e-04 at 4,000, with 5 steps refused. Neither change alone goes below 0.1.
+    - **Burgers**: 20 times below the plain filter, and 5 times below self-scaled Broyden on residual points at its 8,000 steps (2.3e-05).
+    - **Heat gains under every method**: 9 times for the filter, 19 for Levenberg–Marquardt, 38 for self-scaled Broyden.
+    - **KdV fails with the data built in**, for the filter (190 times worse; 15 times when it chooses its rows) and for self-scaled Broyden (140 times), not for Levenberg–Marquardt. Why is not known; the initial line alone built in is running.
+    - The same change under the published methods, without and with the data built in (their last quarter of 1,000 and 8,000 steps):
+
+      | | Heat | Burgers | KdV | Allen–Cahn | Sharp Burgers |
+      |---|---|---|---|---|---|
+      | Levenberg–Marquardt, residual points | 1.8e-07, 9.7e-09 | 6.4e-05, 5.9e-05 | 9.3e-07, 1.5e-06 | 1.8e-04, 5.6e-05 | 2.2e-03, 7.2e-04 |
+      | Self-scaled Broyden, residual points | 6.4e-10, 1.7e-11 | 2.3e-05, 2.5e-05 | 4.5e-10, 6.2e-08 | 1.9e-05, 7.1e-06 | 0.50, 0.34 |
+
+      Both are combinations of published methods, so both are baselines: on heat Broyden with the data built in reaches 1.7e-11, and on the front Levenberg–Marquardt reaches 7.2e-04 in 1,000 steps.
+62. **Two changes that do not help** (by steps, seed 0).
+    - **$\sin$ in place of $\tanh$** is worse on the two equations tried so far, Burgers and Allen–Cahn. Under the filter: 0.44 against 8.6e-05 on Burgers, with 438 steps refused against 3, and 3.9e-03 against 3.3e-06 on Allen–Cahn. Under Levenberg–Marquardt: 8 and 32 times worse. So saturated $\tanh$ units are not what winds $P$ up. The first layer's frequency is 1, not SIREN's 30.
+    - **Averaging the filter's weights** over the last part of the run (Polyak, 1990; Ruppert, 1988):
+
+      $$
+      \bar\theta_k = \bar\theta_{k-1} + \frac{\theta_k - \bar\theta_{k-1}}{\max(1, k/a)}
+      $$
+
+      - **$\bar\theta_k$**: the mean of the last $k/a$ weight vectors, graded in place of $\theta_k$. The filter itself continues from $\theta_k$.
+      - Over the last twentieth ($a = 20$) it is within 2 times of $\theta_k$ on all five equations between 7,500 and 10,000 steps: 1.6 times better on Burgers, 2 times worse on KdV.
+      - Over the last quarter ($a = 4$) it is 15 to 140 times worse on the four smooth equations.
+      - So the filter's late error is not a jitter around a fixed point: the weights are still moving, and a mean over them lags.
 
 ## Verdict against the plan
 
@@ -554,7 +665,7 @@ The figures are `results/runs_3x32.png`, `results/long/runs_3x32.png`, `results/
 | M1, residual flow | Beats stage 0 on two of three | Dropped: no gain on any |
 | M4, block Kaczmarz | Beats stage 0 on two of three | Dropped as the main optimizer. Kept as a candidate opening move for the agent (M9) |
 | M5, variable projection | Beats stage 0 on two of three; a gain on the linear problem | Kept, with a warm start: a large gain on heat, level on the other two |
-| M3, filtering | Beats stage 0 on two of three; works without a full-rank covariance | **Kept, and the lead candidate**: ahead on all three at 180 s. Without the full $P$: a block per layer holds on heat and KdV and loses a factor of 20 on Burgers, and is too slow at 12,737 weights; a block per neuron fails; 64 directions keep up with Levenberg–Marquardt at 12,737 weights but lose the full filter's late lead. A memory that grows with the stream (1 batch in 25, at least 20) removes the slow start and is best or level at the end on all three. Against self-scaled Broyden with little or no Adam: ahead until 68 s on heat and 37 s on KdV, and over the whole run on Burgers on the same loss (14 times at the end). Followed by self-scaled Broyden it is the best method on heat; that handoff fails on KdV and Burgers. On Allen–Cahn ahead at every reading, 2.3 times at the end, and never on a wrong solution; at $\nu = 0.003/\pi$ it breaks down from covariance windup (finding 51). A step limit on the change in $u$ stops the sudden breakdown but not a slow drift on one seed of three; at full speed it is level with the plain filter on heat, Burgers and KdV, costs 4 times on Allen–Cahn, and stops near 0.2 on the front (findings 53, 56). Against baselines that draw their points from the residual it loses the Burgers lead, and wins it back from 30 s only by drawing its rows from the residual too (findings 57, 58) |
+| M3, filtering | Beats stage 0 on two of three; works without a full-rank covariance | **Kept, and the lead candidate**: ahead on all three at 180 s. Without the full $P$: a block per layer holds on heat and KdV and loses a factor of 20 on Burgers, and is too slow at 12,737 weights; a block per neuron fails; 64 directions keep up with Levenberg–Marquardt at 12,737 weights but lose the full filter's late lead. A memory that grows with the stream (1 batch in 25, at least 20) removes the slow start and is best or level at the end on all three. Against self-scaled Broyden with little or no Adam: ahead until 68 s on heat and 37 s on KdV, and over the whole run on Burgers on the same loss (14 times at the end). Followed by self-scaled Broyden it is the best method on heat; that handoff fails on KdV and Burgers. On Allen–Cahn ahead at every reading, 2.3 times at the end, and never on a wrong solution; at $\nu = 0.003/\pi$ it breaks down from covariance windup (finding 51). A step limit on the change in $u$ stops the sudden breakdown but not a slow drift on one seed of three; at full speed it is level with the plain filter on heat, Burgers and KdV, costs 4 times on Allen–Cahn, and stops near 0.2 on the front (findings 53, 56). Against baselines that draw their points from the residual it loses the Burgers lead, and wins it back from 30 s only by drawing its rows from the residual too (findings 57, 58). Choosing its own rows, by residual and uncertainty from 4 times as many, does better with nothing else added: 1.4 to 6 times below the best baseline on Burgers from 30 s, and no breakdown on the front (finding 59). With the data built into the network as well it fits the front by steps (finding 61; one seed, timed runs queued) |
 | M6, continuation | A cold run is not as good | Dropped at this viscosity |
 | M8, multipliers | Beats stage 0 on two of three | Dropped |
 
@@ -571,12 +682,16 @@ The strongest baseline is self-scaled Broyden with little or no Adam first (find
 | Equation | Best method here | Meets the bar |
 |---|---|---|
 | Heat | The filter for 30 s, then self-scaled Broyden | Yes: within 2 times of the best at every reading, 2 to 4 times below it at the end |
-| Burgers | The filter with the step limit and rows drawn from the residual | From 30 s: 1.5 to 3 times below the best baseline to 90 s, level after, 1.8 times over the last 30 s. At 10 s 6 times behind. The plain filter is 1.5 to 7 times behind at every reading (findings 57, 58) |
+| Burgers | The filter choosing its rows | From 30 s: 1.4 to 6 times below the best baseline at every reading, 2.5 times over the last 30 s. At 10 s 2 times behind (finding 59). The plain filter is 1.5 to 7 times behind at every reading (finding 57) |
 | KdV | The filter until 37 s | No: after 37 s self-scaled Broyden leads, by up to 200 times |
-| Allen–Cahn | The filter alone | Yes: 2.3 to 250 times below at every reading from 20 s, and no wrong solution on any seed (finding 47). Also with the step limit and residual rows (finding 58) |
-| Burgers, $\nu = 0.003/\pi$ | Levenberg–Marquardt with residual points, itself a baseline | No new method. Two published methods combined fit the front to 1.1e-03, 50 times below plain Levenberg–Marquardt (finding 54). The filter fails, with or without the step limit and residual rows |
+| Allen–Cahn | The filter alone | Yes: 2.3 to 250 times below at every reading from 20 s, and no wrong solution on any seed (finding 47). Also with the step limit and residual rows, and when it chooses its rows (findings 58, 59) |
+| Burgers, $\nu = 0.003/\pi$ | Levenberg–Marquardt with residual points, itself a baseline | No new method, timed. Two published methods combined fit the front to 1.1e-03, 50 times below plain Levenberg–Marquardt (finding 54). The filter choosing its rows no longer breaks down and stops at 0.32. By steps, one seed, it reaches 8.3e-04 with the data built into the network, and Levenberg–Marquardt with residual points and the same network 7.2e-04 (finding 61) |
 
-No single method meets it on all five. The filter's lead is clear on Allen–Cahn and in the first half-minute of heat and KdV; on Burgers it is at most 3 times, and only with residual rows. On KdV it is not yet an optimizer that finishes. Where the solution has a layer the points decide: on a front 3.3 times thinner than Burgers' usual one every method stops above 3e-02 on uniform points, and Levenberg–Marquardt on points drawn from the residual fits it to 1.1e-03. The same points make self-scaled Broyden 30 times better on Burgers and change little on heat and KdV (findings 55, 57). So a fair baseline places its points too, and a new optimizer has to win with the points placed.
+No single method meets it on all five. The filter's lead is clear on Allen–Cahn and in the first half-minute of heat and KdV. On Burgers it leads from 30 s once it chooses its rows, by 1.4 to 6 times. On KdV it is not yet an optimizer that finishes. Where the solution has a layer the points decide: on a front 3.3 times thinner than Burgers' usual one every method stops above 3e-02 on uniform points, and Levenberg–Marquardt on points drawn from the residual fits it to 1.1e-03. The same points make self-scaled Broyden 30 times better on Burgers and change little on heat and KdV (findings 55, 57). So a fair baseline places its points too, and a new optimizer has to win with the points placed.
+
+The filter's own way to place them is to choose each batch by residual and uncertainty (finding 59). The residual gives the accuracy and the uncertainty stops the windup (finding 60).
+
+The bar will move once more. The initial and boundary data built into the network are published too, and by steps they gain 9 to 40 times on heat under every optimizer and lose 15 to 190 times on KdV under the filter and self-scaled Broyden (finding 61). The timed runs of each baseline with that network are queued; the table above is against the baselines without it.
 
 ## What it does not show
 
@@ -590,6 +705,8 @@ No single method meets it on all five. The filter's lead is clear on Allen–Cah
 - **The full filter's cost grows with the square of the number of weights** per step and its memory likewise (40 MB here). The low-rank form scales and loses accuracy late; a Kronecker-factored form is untested.
 - **The rank of 64** comes from one 30 s scan on one seed. **The forgetting of 0.95** comes from one 60 s scan on one seed; the growing memory's 20 and 25 were not scanned.
 - **Low Power Mode**: the forgetting runs were made on battery at about half speed. They are compared only with controls from the same session.
+- **Findings 60 to 62 are screens**: one seed, read by steps and not by seconds. A step of the filter that chooses its rows costs 1.75 times a plain one, and with the data built in the cost per step is not yet timed. They say what to time next, not which method leads.
+- **The choice of rows was tried at 2 and 4 times the rows only**, with 48 kept.
 - **Two runs were slowed by other load** (Burgers, per-layer filter, seed 1 at 4×64: 2,413 steps against 3,286; heat, low-rank filter, seed 1 at 4×64: 20,291 against 32,455). Both are kept.
 - **SOAP is not run.** Self-scaled Broyden and BFGS follow the paper's protocol except the line search's constants, which the paper does not give (PyTorch's strong Wolfe search is used), and the two additions in the setup. The restart after a failed line search fired 800 to 5,200 times per run for self-scaled Broyden on heat and KdV, at most once on Burgers, never for self-scaled BFGS. Whether the method does better or worse without it is not tested.
 - **The Adam phase of 30 %** is the length used for every hybrid here, not a tuned one. A shorter phase would start the self-scaled methods sooner.

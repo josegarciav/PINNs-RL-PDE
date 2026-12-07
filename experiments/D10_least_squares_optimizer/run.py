@@ -168,7 +168,8 @@ class Sine(torch.nn.Module):
 # A method name may end in "@" and options joined by "+": "filter64g25@sin+hard".
 ACTIVATIONS = {"tanh": torch.nn.Tanh, "sin": Sine, "gelu": torch.nn.GELU, "silu": torch.nn.SiLU}
 # With "hard" the network meets the initial and boundary data by construction (Scaler), so
-# every row a sampler draws is an equation row.
+# every row a sampler draws is an equation row. With "hardic" only the initial line is
+# built in, and the boundary rows stay. The value is False, "all" or "ic".
 HARD = {"on": False}
 
 
@@ -184,7 +185,9 @@ def make_net(width, depth, seed, activation="tanh"):
 
 def sample(problem, generator, sizes=None):
     n_col, n_ic, n_bc = sizes or (N_COL, N_IC, N_BC)
-    if HARD["on"]:  # the conditions hold exactly: their points go to the equation
+    if HARD["on"] == "ic":  # the initial line holds exactly: its points go to the equation
+        n_col, n_ic = n_col + n_ic, 0
+    elif HARD["on"]:  # so do the sides
         n_col, n_ic, n_bc = n_col + n_ic + n_bc, 0, 0
     spec = PROBLEMS[problem]
     (x0, x1), (t0, t1) = spec["x"], spec["t"]
@@ -206,7 +209,10 @@ class Scaler(torch.nn.Module):
         g = u0(x) + (1 - s)/2 (b(x0, t) - u0(x0)) + (1 + s)/2 (b(x1, t) - u0(x1))
 
     g equals u0 at t0 and b on both sides (the data agree at the corners), and the second
-    term vanishes there, so no loss weight is needed."""
+    term vanishes there, so no loss weight is needed.
+
+    ``hard="ic"`` builds in the initial line only, u = u0(x) + tau N, and leaves the sides
+    to the loss."""
 
     def __init__(self, net, problem, hard=False):
         super().__init__()
@@ -225,6 +231,8 @@ class Scaler(torch.nn.Module):
         spec = PROBLEMS[self.problem]
         s, tau = scaled[:, :1], 0.5 * (scaled[:, 1:] + 1.0)
         x, t = z[:, :1], z[:, 1:]
+        if self.hard == "ic":
+            return spec["initial"](x) + tau * out
         left = torch.full_like(x, spec["x"][0])
         right = torch.full_like(x, spec["x"][1])
         g = (
@@ -825,6 +833,7 @@ def run_filter(
     directional=False,
     trust=None,
     select=None,
+    average=None,
 ):
     """M3. Training as filtering. Each step draws ``batch`` fresh rows (three quarters in the
     domain, the rest on the initial line and the boundary), never seen again, and applies an
@@ -877,12 +886,26 @@ def run_filter(
     large, P = prior lets each step fit its 64 rows exactly, and the median accepted step
     changed u by 2. Steps that long in weights but short in u are allowed.
 
-    ``select`` = (score, factor): the filter chooses its own equation rows. It draws
+    ``select`` = (score, factor, pre): the filter chooses its own equation rows. It draws
     ``factor`` times as many candidates, and keeps those :func:`pick_rows` picks given the
     initial and boundary rows. In recursive least squares windup comes from a lack of
     persistent excitation: the regressors do not reach some directions, so P grows there
     unchecked. A PINN can choose its regressors, at the cost of a residual and a Jacobian
-    row each, so it can measure where P is largest."""
+    row each, so it can measure where P is largest.
+
+    Two cheaper forms, to tell what the choice needs. Score "res" keeps the candidates with
+    the largest |r| and needs no Jacobian of the others: the residual without the
+    uncertainty. ``pre`` draws ``pre`` times as many points first and passes ``factor``
+    times as many on, drawn by |r| / mean |r| + 1 as RAD does, so the costly choice sees
+    fewer rows.
+
+    ``average`` = a: the weights reported are an average of the filter's, over about the
+    last 1/a of the steps taken (Polyak 1990, Ruppert 1988, as a tail average):
+
+        mean_k = mean_{k-1} + (theta_k - mean_{k-1}) / max(1, k / a)
+
+    The filter itself goes on from theta. With fresh rows at every step and a finite memory
+    its weights keep moving around the minimum; the average does not."""
     weights = Weights(model)
     theta = weights.read()
     rows, jacobian = residual_rows(problem, model, loss_weights)
@@ -895,7 +918,11 @@ def run_filter(
             with torch.no_grad():
                 return torch.func.functional_call(model, weights.tree(vec), (probe,))[:, 0]
 
-    sizes = (batch, 0, 0) if HARD["on"] else (batch - 2 * (batch // 8), batch // 8, batch // 8)
+    sizes = (batch - 2 * (batch // 8), batch // 8, batch // 8)
+    if HARD["on"] == "ic":
+        sizes = (batch - batch // 8, 0, batch // 8)
+    elif HARD["on"]:
+        sizes = (batch, 0, 0)
     pool = ResidualPool(problem, model, generator) if stream else None
     unit = (1, 1, 1)  # rows unscaled: a stream has no total count
     P = prior * torch.eye(theta.numel(), dtype=theta.dtype)
@@ -906,8 +933,11 @@ def run_filter(
     eye = torch.eye(batch, dtype=theta.dtype)
     it, stats = 0, {"iterations": 0, "rejected": 0, "batch": batch, "capped": 0}
     scale = torch.ones(batch, dtype=theta.dtype)
+    mean = theta.clone() if average else None
     while clock.tick() < budget:
-        draw = (select[1] * sizes[0], *sizes[1:]) if select else sizes
+        if average:
+            weights.write(theta)  # the model held the average for the reading
+        draw = ((select[2] or select[1]) * sizes[0], *sizes[1:]) if select else sizes
         pts = sample(problem, generator, draw)
         if pool is not None:
             # Without replacement: a repeated row makes J P J^T singular once J is large.
@@ -916,12 +946,21 @@ def run_filter(
             if stream == "radw" and not select:
                 scale[: sizes[0]] = importance.sqrt()
         tree = weights.tree(theta)
-        if select:
+        if select and (select[2] or select[0] == "res"):
+            # The cheap pass: |r| at every candidate in one batched sweep, no Jacobian.
+            size = residual_values(problem, model, pts[0])
+            if select[0] == "res":
+                kept = size.topk(sizes[0]).indices
+            else:
+                q = size / size.mean().clamp_min(1e-300) + 1.0
+                kept = torch.multinomial(q, select[1] * sizes[0], generator=generator)
+            pts = (pts[0][kept], *pts[1:])
+        if select and select[0] != "res":
             r_all = rows(tree, *pts, counts=unit)
             J_all = jacobian(tree, *pts, counts=unit)
             PJ_all = P @ J_all.T
             A = J_all @ PJ_all + torch.eye(J_all.shape[0], dtype=theta.dtype)
-            edge = list(range(draw[0], J_all.shape[0]))  # the initial and boundary rows
+            edge = list(range(pts[0].shape[0], J_all.shape[0]))  # initial and boundary rows
             chosen = sorted(pick_rows(A, r_all, edge, sizes[0], select[0]))
             index = torch.tensor(chosen + edge)
             pts = (pts[0][torch.tensor(chosen)], *pts[1:])
@@ -991,7 +1030,9 @@ def run_filter(
             if not damped and trust is None:
                 P = prior * torch.eye(theta.numel(), dtype=theta.dtype)
             stats["rejected"] += 1
-        weights.write(theta)
+        if average:
+            mean = mean + (theta - mean) / max(1.0, it / average)
+        weights.write(mean if average else theta)
         it += 1
     stats["iterations"] = it
     if keep is not None:
@@ -1429,10 +1470,10 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
     name = method
     method, _, arch = method.partition("@")
     options = set(arch.split("+")) if arch else set()
-    unknown = options - set(ACTIVATIONS) - {"hard"}
+    unknown = options - set(ACTIVATIONS) - {"hard", "hardic"}
     assert not unknown, unknown
     activation = next((o for o in options if o in ACTIVATIONS), "tanh")
-    HARD["on"] = "hard" in options
+    HARD["on"] = "ic" if "hardic" in options else ("all" if "hard" in options else False)
     generator = torch.Generator().manual_seed(1000 + seed)
     model = Scaler(make_net(width, depth, seed, activation), problem, hard=HARD["on"])
     points, values = reference(problem)
@@ -1515,13 +1556,14 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
         # filter64g25dir: directional forgetting; filter64g25t: a step may change u by at
         # most a quarter of its scale
         found = re.fullmatch(
-            r"filter(\d+)(?:c(\d+))?(?:f(\d+))?(?:g(\d+))?(m?)(dir)?(t?)(?:x(g?)(\d+))?"
-            r"(rad|radw)?(?:h(\d+))?(d?)",
+            r"filter(\d+)(?:c(\d+))?(?:f(\d+))?(?:g(\d+))?(m?)(dir)?(t?)"
+            r"(?:x(g|r)?(\d+)(?:p(\d+))?)?(rad|radw)?(?:h(\d+))?(d?)(?:a(\d+))?",
             method,
         )
         assert found, method
         size, exponent, keep, every, matched, direct, limit = found.groups()[:7]
-        gain, factor, stream, huber, damped = found.groups()[7:]
+        score, factor, pre, stream, huber, damped, tail = found.groups()[7:]
+        score = {"g": "gain", "r": "res", None: "info"}[score]
         stats = run_filter(
             problem,
             model,
@@ -1539,8 +1581,12 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
             directional=bool(direct),
             trust=0.25 if limit else None,
             # filter64g25x4: rows chosen for information from 4 times as many candidates;
-            # filter64g25xg4: for residual and uncertainty together (pick_rows)
-            select=("gain" if gain else "info", int(factor)) if factor else None,
+            # filter64g25xg4: for residual and uncertainty together (pick_rows);
+            # filter64g25xr4: the largest residuals of 4 times as many, no uncertainty;
+            # filter64g25xg2p8: 8 times as many screened by residual to 2 times, then xg
+            select=(score, int(factor), int(pre) if pre else None) if factor else None,
+            # filter64g25a4: the weights read are the average over the last quarter
+            average=float(tail) if tail else None,
         )
     elif method in ("al", "lm_w1"):
         stats = run_al(problem, model, clock, budget, generator, multipliers=method == "al")

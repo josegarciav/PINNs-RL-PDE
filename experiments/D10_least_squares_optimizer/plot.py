@@ -86,6 +86,12 @@ SERIES = {  # method: (label, color, line style)
         "#e8590c",
         "-.",
     ),
+    "filter64g25x4": ("M3 filter, growing memory, rows chosen for information", "#087f5b", ":"),
+    "filter64g25xg4": (
+        "M3 filter, growing memory, rows chosen by residual and uncertainty",
+        "#087f5b",
+        "-",
+    ),
     "adam_ssbroyden": ("Adam, then self-scaled Broyden", "#2a78d6", "-."),
     "adam_ssbfgs": ("Adam, then self-scaled BFGS", "#2a78d6", ":"),
     "adam_lbfgs": ("Adam, then L-BFGS", "#2a78d6", "-"),
