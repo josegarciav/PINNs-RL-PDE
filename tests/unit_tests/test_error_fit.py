@@ -65,7 +65,7 @@ def test_the_fit_is_the_true_error(key, conditions):
     pde, model = _trained(key, 12, conditions)
     fit = error_fit(pde, model, **SMALL)
     true, exact = _truth(pde, fit)
-    assert isinstance(fit, ErrorFit) and fit.trusted and fit.left < 0.1
+    assert isinstance(fit, ErrorFit) and fit.trusted and fit.left < 0.1 and fit.moved < 0.1
     assert fit.left == min(fit.tried.values()) and fit.tried[fit.scale] == fit.left
     assert _rms(fit.error - true) < 0.1 * _rms(true)
     assert fit.relative_error == pytest.approx(_rms(true) / _rms(exact), rel=0.1)
@@ -97,6 +97,64 @@ def test_too_few_features_are_not_trusted():
     pde, model = _trained("heat", 12)
     fit = error_fit(pde, model, features=3, scales=(1.0,), n_points=400)
     assert not fit.trusted and fit.left > 0.1 and fit.scale == 1.0
+    assert set(fit.tried_output) == {1.0}  # the second fit was made, and is no better
+
+
+class _Front(torch.nn.Module):
+    """A front of width 0.03 moving at speed 1, out of place by ``shift``."""
+
+    def __init__(self, shift):
+        super().__init__()
+        self.shift = torch.nn.Parameter(torch.tensor(shift, dtype=torch.float64))
+
+    def forward(self, z):
+        return torch.tanh((z[:, :1] - z[:, 1:2] - 0.3 - self.shift) / 0.03)
+
+
+def _front():
+    return CustomPDE(
+        "u_t + u_x",
+        domain={"x": (0.0, 1.0), "t": (0.0, 0.5)},
+        initial_condition="tanh((x - 0.3)/0.03)",
+        boundary_conditions={"dirichlet": {"type": "exact"}},
+        exact_solution="tanh((x - t - 0.3)/0.03)",
+    )
+
+
+def test_a_front_out_of_place_needs_features_of_the_networks_output():
+    pde, model = _front(), _Front(0.002)
+    first = error_fit(pde, model, output_features=False, **SMALL)
+    true, exact = _truth(pde, first)
+    assert not first.trusted and not first.output_features and first.tried_output == {}
+    assert _rms(first.error - true) > 0.2 * _rms(true)  # thin in x and t: not resolved
+    fit = error_fit(pde, model, **SMALL)
+    true, exact = _truth(pde, fit)
+    assert fit.trusted and fit.output_features and fit.tried == first.tried
+    assert fit.left == min(fit.tried_output.values()) and fit.tried_output[fit.scale] == fit.left
+    assert _rms(fit.error - true) < 0.01 * _rms(true)  # smooth in (x, t, u)
+    assert fit.relative_error == pytest.approx(_rms(true) / _rms(exact), rel=0.01)
+    torch.testing.assert_close(fit.at(fit.points), fit.error)
+
+
+def test_an_error_that_moves_with_the_weakest_directions_is_not_trusted(monkeypatch):
+    import importlib
+
+    module = importlib.import_module("pinnrl.analysis.error_fit")
+    solve = module._solve
+
+    def half_without_them(r, J, rcond):
+        return solve(r, J, rcond) * (1.0 if rcond == 1e-10 else 0.5)
+
+    pde, model = _trained("heat", 12)
+    monkeypatch.setattr(module, "_solve", half_without_them)
+    fit = error_fit(pde, model, **SMALL)
+    assert fit.left < 0.1 and fit.moved == pytest.approx(0.5) and not fit.trusted
+
+
+def test_a_trusted_first_fit_is_kept():
+    pde, model = _trained("heat", 12)
+    fit = error_fit(pde, model, **SMALL)
+    assert fit.trusted and not fit.output_features and fit.tried_output == {}
 
 
 def test_the_network_and_the_problem_are_left_as_they_were():

@@ -10,7 +10,7 @@ Conditioning and identifiability diagnostics for identified parameters (`pinnrl.
 
 ::: analysis.error_map.ErrorMap
 
-`error_fit` solves the same equation by least squares in a basis of random features: no grid, any number of space dimensions, and the share of the rows it leaves as its check.
+`error_fit` solves the same equation by least squares in a basis of random features: no grid, any number of space dimensions. Its checks are the share of the rows it leaves and the share of the measured error that hangs on the weakest directions of the solve; for a network with a front it adds features that take the network's output.
 
 ::: analysis.error_fit.error_fit
 

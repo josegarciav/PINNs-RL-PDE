@@ -24,11 +24,32 @@ A correction that removes the rows has found the error; one that leaves half of 
 not, and ``left`` is about the share of the error that is missed. The scale of the features
 is the one, of those tried, with the smallest ``left``.
 
+A second check is for an equation that lets a large error cost little residual, as the
+place of a soliton does. The solve is repeated without its ten times weakest directions
+(singular values under ``1e-9`` of the largest in place of ``1e-10``):
+
+    moved = |e - e'| / |e|
+
+A measured error that moves with them hangs on rows that hardly determine it. The fit is
+trusted when ``left`` and ``moved`` are both under the tolerance.
+
+When that fit is not trusted, a second one lets half of the features take the network's
+output as well as the point,
+
+    phi_k = tanh(w_k . s + v_k . u_theta(s) + b_k)
+
+- ``v_k``: drawn as ``w_k`` is; ``u_theta`` scaled to ``[-1, 1]`` per field.
+- A correction can then be as sharp as the network: the error of a front that is a little
+  out of place is ``shift * u_x``, thin in ``s`` and smooth in ``(s, u_theta)``.
+- It has half as many features again, is fitted on twice the points, and is kept when its
+  ``left`` is the smaller.
+
 It needs no grid, so it covers any number of space dimensions, any order and any boundary
-condition the loss has. It finds errors that are smooth on the scale of the domain. On a
-thin front or a narrow pulse the features do not resolve the error and ``left`` says so;
-:func:`pinnrl.analysis.error_map` solves the same equation on a grid for problems in one
-space dimension. For a nonlinear equation both are first order in the error.
+condition the loss has. The first fit finds errors that are smooth on the scale of the
+domain; the second one also those that follow a front of the network. Where neither
+resolves the error ``left`` says so; :func:`pinnrl.analysis.error_map` solves the same
+equation on a grid for problems in one space dimension. For a nonlinear equation both are
+first order in the error.
 
 A second network trained on the error equation is the correction step of multi-stage
 networks (Wang and Lai, 2024, J. Comput. Phys. 504) and multi-level networks (Aldirany
@@ -61,8 +82,16 @@ class _Corrected(torch.nn.Module):
     span: torch.Tensor
     weights: torch.Tensor
     shifts: torch.Tensor
+    through: torch.Tensor | None
+    output_low: torch.Tensor
+    output_span: torch.Tensor
 
-    def __init__(self, base: Any, low: torch.Tensor, span: torch.Tensor, outputs: int, features: int, scale: float, seed: int):  # fmt: skip
+    def __init__(self, base: Any, low: torch.Tensor, span: torch.Tensor, outputs: int, features: int, scale: float, seed: int, output: tuple[torch.Tensor, torch.Tensor] | None = None):  # fmt: skip
+        """Draw the features.
+
+        ``output``: the network's lowest value and its range, per field. When given, the
+        first half of the features also take the network's output, scaled by the two.
+        """
         super().__init__()
         object.__setattr__(self, "_base", base)
         generator = torch.Generator().manual_seed(seed)
@@ -74,6 +103,13 @@ class _Corrected(torch.nn.Module):
         self.register_buffer("span", span)
         self.register_buffer("weights", weights.to(device, dtype))
         self.register_buffer("shifts", shifts.to(device, dtype))
+        self.register_buffer("through", None)
+        if output is not None:
+            through = scale * (2.0 * torch.rand(features, outputs, generator=generator) - 1.0)
+            through[(features + 1) // 2 :] = 0.0
+            self.register_buffer("through", through.to(device, dtype))
+            self.register_buffer("output_low", output[0])
+            self.register_buffer("output_span", output[1])
         self.head = torch.nn.Linear(features, outputs, bias=False, device=device, dtype=dtype)
         torch.nn.init.zeros_(self.head.weight)
         #: What the problem's loss leaves out because the network holds it exactly.
@@ -82,7 +118,11 @@ class _Corrected(torch.nn.Module):
     def basis(self, z: torch.Tensor) -> torch.Tensor:
         """The features at the points ``z``: ``(N, features)``."""
         scaled = 2.0 * (z - self.low) / self.span - 1.0
-        return torch.tanh(scaled @ self.weights.T + self.shifts)
+        inside = scaled @ self.weights.T + self.shifts
+        if self.through is not None:
+            own = 2.0 * (self._base(z) - self.output_low) / self.output_span - 1.0
+            inside = inside + own @ self.through.T
+        return torch.tanh(inside)
 
     def correction(self, z: torch.Tensor, coefficients: torch.Tensor) -> torch.Tensor:
         """``sum_k c_k phi_k`` as it enters the output: times ``d`` where data are built in."""
@@ -105,12 +145,17 @@ class ErrorFit:
             relative L2 error.
         left: The share of the loss's rows the correction leaves, on rows it was not
             fitted to. About the share of the error that is missed.
-        trusted: ``left`` is below the tolerance.
+        moved: The share of the measured error that changes when the solve drops its ten
+            times weakest directions.
+        trusted: ``left`` and ``moved`` are below the tolerance.
         scale: The scale of the features that was kept.
+        output_features: The fit that was kept is the second one, whose features also take
+            the network's output.
         points: The sample, ``(N, inputs)``: space, then time.
         error: The measured ``u_theta - u`` on the sample, ``(N, fields)``.
         solution: The network on the sample, ``(N, fields)``.
         tried: ``left`` for every scale tried.
+        tried_output: The same for the second fit; empty when it was not made.
     """
 
     relative_error: float
@@ -121,6 +166,9 @@ class ErrorFit:
     error: torch.Tensor
     solution: torch.Tensor
     tried: dict[float, float] = field(default_factory=dict)
+    moved: float = 0.0
+    output_features: bool = False
+    tried_output: dict[float, float] = field(default_factory=dict)
     _corrected: Any = field(default=None, repr=False)
     _coefficients: Any = field(default=None, repr=False)
 
@@ -150,7 +198,8 @@ def _rows(pde: Any, corrected: _Corrected, n_rows: int, draw: int) -> tuple[torc
     x, t = pde.generate_collocation_points(n_rows)
     state = Linearization(pde, corrected).linearize(x, t)
     width = corrected.head.weight.numel()  # the problem's own parameters stay fixed
-    return state.residual.to("cpu", torch.float64), state.jacobian[:, :width].to("cpu", torch.float64)  # fmt: skip
+    r, J = state.residual.detach(), state.jacobian.detach()[:, :width]
+    return r.to("cpu", torch.float64), J.to("cpu", torch.float64)
 
 
 def _solve(r: torch.Tensor, J: torch.Tensor, rcond: float) -> torch.Tensor:
@@ -172,13 +221,19 @@ def error_fit(
     n_points: int = 3000,
     tolerance: float = 0.1,
     seed: int = 0,
+    output_features: bool = True,
 ) -> ErrorFit:
     """Measure the error of ``model`` on ``pde`` without the exact solution and without a grid.
 
     The equation linearized about the network is solved for the error by least squares in
     a basis of random features, with the network's residual as the source and its misfit
     on the conditions as the data (see the module's text). ``left`` is the share of the
-    rows the correction leaves on fresh points; the fit is ``trusted`` below ``tolerance``.
+    rows the correction leaves on fresh points, ``moved`` the share of the measured error
+    that depends on the weakest directions of the solve; the fit is ``trusted`` when both
+    are below ``tolerance``.
+    A fit that is not trusted is made again with features that also take the network's
+    output (half as many again, on twice the points), which resolves an error that follows
+    a front. It takes 3 to 6 times as long as the first.
 
     Covers every problem whose loss the least-squares optimizers accept: any number of
     space dimensions and fields, any order, steady or in time, data in the loss or built
@@ -192,8 +247,9 @@ def error_fit(
         scales: Scales of the features to try; the one with the smallest ``left`` is kept.
             Larger scales resolve finer errors and need more features.
         n_points: Collocation points of the fit, and of the check.
-        tolerance: The largest ``left`` of a trusted fit.
+        tolerance: The largest ``left`` and ``moved`` of a trusted fit.
         seed: Of the features.
+        output_features: Make the second fit when the first is not trusted. ``False`` skips it.
 
     Raises:
         ValueError: For no features, no scales or a scale that is not positive.
@@ -217,17 +273,23 @@ def error_fit(
         sample = torch.cat([x, t], dim=1).to(device, dtype)
         with torch.no_grad():
             solution = model(sample)
-        best: tuple[float, float, _Corrected, torch.Tensor] | None = None
-        tried: dict[float, float] = {}
-        for index, scale in enumerate(scales):
-            corrected = _Corrected(model, low, span, solution.shape[1], features, scale, seed + index)  # fmt: skip
-            r, J = _rows(pde, corrected, n_points, draw=1)
-            c = _solve(r, J, rcond=1e-10)
-            r_fresh, J_fresh = _rows(pde, corrected, n_points, draw=2)
-            left = float((r_fresh + J_fresh @ c).norm() / r_fresh.norm().clamp_min(1e-300))
-            tried[float(scale)] = left
-            if best is None or left < best[0]:
-                best = (left, float(scale), corrected, c)
+        lowest, highest = solution.min(0).values, solution.max(0).values
+        own = (lowest, torch.where(highest > lowest, highest - lowest, torch.ones_like(lowest)))
+        best: tuple[float, float, _Corrected, torch.Tensor, bool, torch.Tensor] | None = None
+        tried: tuple[dict[float, float], dict[float, float]] = ({}, {})
+        for second in (False, True):
+            if second and (not output_features or (best is not None and best[0] < tolerance)):
+                break
+            rows, count = (2 * n_points, 3 * features // 2) if second else (n_points, features)
+            for index, scale in enumerate(scales):
+                corrected = _Corrected(model, low, span, solution.shape[1], count, scale, seed + index, own if second else None)  # fmt: skip
+                r, J = _rows(pde, corrected, rows, draw=1)
+                c = _solve(r, J, rcond=1e-10)
+                r_fresh, J_fresh = _rows(pde, corrected, rows, draw=2)
+                left = float((r_fresh + J_fresh @ c).norm() / r_fresh.norm().clamp_min(1e-300))
+                tried[second][float(scale)] = left
+                if best is None or left < best[0]:
+                    best = (left, float(scale), corrected, c, second, _solve(r, J, rcond=1e-9))
     finally:
         model.train(was_training)
         torch.set_rng_state(kept_random)
@@ -240,20 +302,25 @@ def error_fit(
         else:
             pde._points_epoch = kept_epoch
     assert best is not None
-    left, scale, corrected, c = best
-    coefficients = c.reshape(solution.shape[1], features)
+    left, scale, corrected, c, second, stricter = best
+    coefficients = c.reshape(corrected.head.weight.shape)
     with torch.no_grad():
         error = -corrected.correction(sample, coefficients.to(dtype))
+        other = -corrected.correction(sample, stricter.reshape(coefficients.shape).to(dtype))
+    moved = float((error - other).double().norm() / error.double().norm().clamp_min(1e-300))
     truth = float((solution - error).double().pow(2).mean().sqrt()) + 1e-300
     return ErrorFit(
         relative_error=float(error.double().pow(2).mean().sqrt()) / truth,
         left=left,
-        trusted=left < tolerance,
+        moved=moved,
+        trusted=left < tolerance and moved < tolerance,
         scale=scale,
         points=sample.detach().cpu(),
         error=error.detach().cpu(),
         solution=solution.detach().cpu(),
-        tried=tried,
+        tried=tried[0],
+        output_features=second,
+        tried_output=tried[1],
         _corrected=corrected,
         _coefficients=coefficients,
     )

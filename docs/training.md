@@ -426,8 +426,19 @@ $$
 - **$\phi_k$**: $\tanh(w_k \cdot s + b_k)$, with $s$ the point scaled to $[-1, 1]$ in each direction and $w_k$, $b_k$ drawn once, uniform in $[-\text{scale}, \text{scale}]$. 800 of them by default.
 - **$r$**: the rows of the loss at the network: the equation's residual and the misfit on the boundary, the initial line and the observations.
 - **$J$**: $\partial r / \partial c$ at $c = 0$: the equation linearized about the network, applied to each feature, with the same conditions. No code per equation.
-- **`left`**: the share of the rows the correction leaves, on rows $r'$, $J'$ it was not fitted to. It is about the share of the error that is missed. The fit is `trusted` under 0.1.
+- **`left`**: the share of the rows the correction leaves, on rows $r'$, $J'$ it was not fitted to. It is about the share of the error that is missed.
 - **scale**: 1, 2 and 4 are tried and the one with the smallest `left` is kept.
+
+Two additions, for a network with a front and for an equation that hardly determines its error:
+
+$$
+\phi_k = \tanh\big(w_k \cdot s + v_k \cdot u_\theta(s) + b_k\big), \qquad \text{moved} = \frac{\lVert e - e' \rVert}{\lVert e \rVert}
+$$
+
+- **Features of the output**: when the first fit is not trusted, a second one lets half of the features take the network's output too ($v_k$ drawn as $w_k$), with half as many features again and on twice the points. The error of a front that is out of place by $\delta$ is $\delta\,u_x$: thin in $s$, smooth in $(s, u_\theta)$.
+- **$e'$**: the measured error with the ten times weakest directions of the solve dropped (singular values under $10^{-9}$ of the largest in place of $10^{-10}$).
+- **`moved`**: the share of $e$ that hangs on those directions. Large where a big error costs little residual, as the place of a soliton does.
+- **`trusted`**: `left` and `moved` are both under 0.1.
 
 ```python
 from pinnrl.analysis import error_fit
@@ -437,18 +448,27 @@ print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.tru
 ```
 
 1. `fit.error` is the error on `fit.points`; `fit.at(points)` gives it anywhere and `fit.corrected(points)` is the network with it taken off.
-2. Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of `lm`, errors from 4e-06 to 0.3): 18 fits are trusted and all 18 are within 1.4 % of the true error at every point of the sample. They include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %.
-3. The other 11 are not trusted, and their relative error is off by 0.4 % to 79 times:
+2. Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of `lm`, errors from 4e-06 to 0.3): 21 fits are trusted.
 
-    | Why | Problems | `left` |
+    | Fit | Trusted | Worst miss, $\lVert e - e_\text{true} \rVert / \lVert e_\text{true} \rVert$ |
     |---|---|---|
-    | A thin front or pulse | `burgers_travelling_wave`, `kdv_soliton`, `kdv_two_parameter`, `sine_gordon`, `porous_medium` | 0.69 to 0.97 |
-    | Three or more space dimensions on 800 features | `heat_3d`, `hjb_linear_quadratic`, `poisson_4d`, `heat_5d` | 0.21 to 0.96 |
-    | A pressure fixed up to a constant | `stokes_2d` | 0.46 |
-    | A network still at its start (error 1.0) | `logistic` | 0.28 |
+    | First, features of the point | 18 | 1.4 % |
+    | Second, features of the output too | 3 more: `burgers_travelling_wave`, `sine_gordon`, `hjb_linear_quadratic` | 2 %, 0.1 %, 6.5 % |
 
-4. It takes 2 to 10 s on one core. It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
-5. For a front in one space dimension use `error_map` with enough cells. For a nonlinear equation both are of first order in the error.
+    The 18 include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %.
+3. The other 8 are not trusted:
+
+    | Why | Problems | `left` | `moved` |
+    |---|---|---|---|
+    | The place of a soliton costs little residual | `kdv_soliton`, `kdv_two_parameter` | 0.075 | 0.34 to 1.7 |
+    | A front the features still do not resolve | `porous_medium` | 0.29 | 0.08 |
+    | Three or more space dimensions | `heat_3d`, `poisson_4d`, `heat_5d` | 0.31 to 0.81 | 0 |
+    | A pressure fixed up to a constant | `stokes_2d` | 0.21 | 1.6 |
+    | A network still at its start (error 1.0) | `logistic` | 0.28 | 0.09 |
+
+    Without `moved` the KdV soliton would pass: its `left` is 0.075 and its measured error is 2.1 times the true one.
+4. The first fit takes 2 to 10 s on one core; the second, made only when the first is not trusted, 3 to 6 times as long (`output_features=False` skips it). It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
+5. For a nonlinear equation both `error_fit` and `error_map` are of first order in the error: at an error of order 1 the measurement says that it is large, not how large.
 6. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Here they are one solve, used as a measurement, with `left` as its check.
 
 ## Choosing settings
