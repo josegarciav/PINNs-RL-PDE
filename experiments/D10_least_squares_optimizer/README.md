@@ -94,6 +94,19 @@ Names of the later methods (findings 53–62):
 - **`--by-steps`**: the budget and `--every` count steps, not seconds. A run is then the same on any machine.
 - **`bar.py`**: a method's error over the best baseline's at each reading.
 
+Names and scripts of findings 63–73:
+
+- **`@hardx`**: as `@hard`, with the slope on the right side built in as well (KdV's third condition). **`@hardxl`**: the slope on the left side instead, the control.
+- **`@chain4w15`**: four local networks of width 15 in time, in place of one network (finding 67).
+- **`rfilter64g25`**: the filter with $P$ carried as a square root. **`ifilter64g25`**: in information form. **`c8`**, **`c16`**, **`c20`**, **`c24`** after the batch size: the cap on a variance at $10^{8}$ to $10^{24}$ times the prior (finding 72).
+- **`g10`, `g5`, `g2`**: the memory grows to one batch in 10, 5 or 2 of those seen, in place of 25.
+- **`u64w10`** after `g25`: 16 rows of each batch are measured values of $u$ from a coarse solve on 64 cells, weighted 10 (finding 66); **`o`** takes the exact solution instead (the oracle).
+- **`screens.py [TEXT ...] [--window LO HI]`**: the late error of every run by steps, per equation.
+- **`coarse.py`**: the coarse solve of the linearized error equation (imported). **`defect.py PROBLEM METHOD STEPS EVERY`**: its error against the true error along a run. **`correct.py`**: one correction step from it.
+- **`late.py PROBLEM METHOD STEPS EVERY`**: error, residual and data misfit along a run.
+- **`tail.py PROBLEM METHOD STEPS EVERY`**: the mean of $u$ over the last part of a run (finding 69).
+- **`bars.py PROBLEM METHOD STEPS EVERY`**: error bars from the filter's covariance against the true error (finding 70).
+
 ## Results
 
 Median $\varepsilon(T)$ over 3 seeds, with the range.
@@ -635,7 +648,7 @@ The figures are `results/runs_3x32.png`, `results/long/runs_3x32.png`, `results/
     - **Sharp Burgers**: 3.7e-02 at 1,000 steps, 2.8e-03 at 2,000, 8.3e-04 at 4,000, with 5 steps refused. Neither change alone goes below 0.1.
     - **Burgers**: 20 times below the plain filter, and 5 times below self-scaled Broyden on residual points at its 8,000 steps (2.3e-05).
     - **Heat gains under every method**: 9 times for the filter, 19 for Levenberg–Marquardt, 38 for self-scaled Broyden.
-    - **KdV fails with the data built in**, for the filter (190 times worse; 15 times when it chooses its rows) and for self-scaled Broyden (140 times), not for Levenberg–Marquardt. Why is not known; the initial line alone built in is running.
+    - **KdV fails with the data built in**, for the filter (190 times worse; 15 times when it chooses its rows) and for self-scaled Broyden (140 times), not for Levenberg–Marquardt. The cause is a missing condition on the right side (finding 63).
     - The same change under the published methods, without and with the data built in (their last quarter of 1,000 and 8,000 steps):
 
       | | Heat | Burgers | KdV | Allen–Cahn | Sharp Burgers |
@@ -657,6 +670,272 @@ The figures are `results/runs_3x32.png`, `results/long/runs_3x32.png`, `results/
       - Over the last quarter ($a = 4$) it is 15 to 140 times worse on the four smooth equations.
       - So the filter's late error is not a jitter around a fixed point: the weights are still moving, and a mean over them lags.
 
+63. **KdV needs its slope on the right side, and with it built in the data help there too.** By steps, seed 0, as in finding 60.
+
+    $$
+    u_t + 6 u u_x + u_{xxx} = 0: \qquad e^{i(kx - \omega t)} \ \Rightarrow\ \omega = -k^3, \qquad \frac{d\omega}{dk} = -3k^2 < 0
+    $$
+
+    - **$d\omega/dk$**: the group velocity. Every wave of the linear part travels left, so information enters at the right side.
+    - **The conditions the equation takes on an interval**: one on the left ($u$) and two on the right ($u$ and $u_x$). The problem here, like many KdV benchmarks, gives $u$ on each side and no slope.
+    - **The network with the slope built in** (`@hardx`):
+
+      $$
+      u = g - \frac{x_1 - x_0}{4}\,(1 - s^2)\,\sigma(t) + \tau\,(1 + s)(1 - s)^2\,N_\theta, \qquad \sigma(t) = b_x(x_1, t) - g_x(x_1, t)
+      $$
+
+      - **$\sigma$**: the slope that $g$ lacks on the right side. The term in front of it vanishes on both sides and has slope 1 at $x_1$.
+      - **$(1+s)(1-s)^2$**: zero on both sides, with zero slope on the right.
+
+    | KdV, late error | Filter | Filter choosing its rows | Self-scaled Broyden |
+    |---|---|---|---|
+    | Data in the loss | 8.4e-08 | 7.9e-08 | 4.5e-10 (residual points) |
+    | Initial line built in (`@hardic`) | 1.4e-05 | 1.8e-06 | 2.6e-08 |
+    | Initial line and both sides built in (`@hard`) | 1.6e-05 | 1.2e-06 | 1.8e-08 |
+    | And the slope on the left (`@hardxl`, the control) | 1.2e-05 | | 1.2e-08 |
+    | And the slope on the right (`@hardx`) | 7.6e-08 | 1.1e-08 | 1.0e-09 |
+
+    - **The factor $1 - s^2$ is not the cause**: the initial line alone built in fails as much.
+    - **Where the error is** (the filter with `@hard` after 2,000 steps, `results/queue/kdv_map.py`): root mean square 4.9e-05 for $x$ in $[10, 12]$ late in time, falling to 1.6e-08 at the left end. The slope at $x = 12$ is wrong by 1.2e-04, more than the true slope's largest value there (9.1e-05); at $x = -10$ by 7.5e-08. With the data in the loss the slope at $x = 12$ is wrong by 1.8e-07.
+    - **The control**: the slope built in on the left, where the equation takes none, changes nothing (1.2e-05 for the filter, 1.2e-08 for self-scaled Broyden).
+    - **With the slope on the right** the filter choosing its rows reaches 1.1e-08 (6.1e-09 at 6,000 steps and falling), 7 times below the same filter with the data in the loss, and self-scaled Broyden 1.0e-09 (5.3e-10 at 8,000 steps).
+    - **Why the loss without the slope still has one minimum** (a reading, not a measurement): a $\tanh$ network is analytic, and an analytic solution is fixed by the equation and the initial line alone. But solutions with a wrong slope that is flat at $t = 0$ satisfy every row almost exactly, so the slope is held only weakly, and how well a method finds it depends on the network's form. Late errors on KdV without the slope measure that as much as the optimizer.
+
+### A coarse solve as a measurement
+
+64. **A coarse classical solve measures the network's error.** By steps, seed 0; `coarse.py`, `defect.py`. The equation is $f(u, u_x, u_{xx}, u_{xxx}, u_t) = 0$.
+
+    $$
+    \mathcal{L}_\theta\, e = r, \qquad \mathcal{L}_\theta = f_{u_t}\,\partial_t + f_u + f_{u_x}\,\partial_x + f_{u_{xx}}\,\partial_{xx} + f_{u_{xxx}}\,\partial_{xxx}
+    $$
+
+    - **$e = u_\theta - u$**: the network's error, the unknown.
+    - **$r$**: the equation's residual at the network, by automatic differentiation, so exact at every node.
+    - **$f_{u}, f_{u_x}, \dots$**: the equation's partial derivatives at the network. $\mathcal{L}_\theta$ is the equation linearized about $u_\theta$; for a linear equation it is the equation.
+    - **The data of $e$**: the network's misfit on the initial line and the sides (zero when the data are built in), and on KdV the slope's misfit on the right side.
+    - **$e_h$**: $e$ on $n \times n$ cells, by second-order differences in space and Crank–Nicolson in time, one dense solve per time level.
+    - **Miss** $= \operatorname{rms}(e_h - e) / \operatorname{rms}(e)$ at the nodes: the part of the error the measurement gets wrong.
+
+    | Miss, lowest to highest over the readings | $n = 16$ | 32 | 64 | 128 |
+    |---|---|---|---|---|
+    | Heat, `filter64g25@hard`, steps 250 to 3,750 (error 1.8e-06 to 1.4e-10) | 0.31–1.9 | 0.08–0.48 | 0.020–0.12 | 0.005–0.029 |
+    | KdV, `filter64g25@hardx`, steps 250 to 2,000 (error 2.6e-04 to 2.1e-07) | 1.2–2.5 | 0.76–3.1 | 0.11–0.35 | 0.022–0.065 |
+
+    - **On 64 cells a side the measurement is right to 2–12 % on heat and 11–35 % on KdV**, at every level of error, down to 1.4e-10. It falls 4 times per doubling of $n$ on heat, as a second-order scheme should.
+    - **It needs no exact solution.** The residual is exact; only the operator is coarse. A measurement that is zero means the residual is zero at the nodes, not that a finite-difference solution was reached.
+    - **Cost**: 0.2 to 0.4 s at $n = 64$ and about 1 s at $n = 128$, on a shared efficiency core with dense solves in Python. Not timed on an idle core.
+    - **It fails on Burgers** at these grids (miss from 50 to $10^{38}$): the front is not resolved, and Crank–Nicolson is unstable for the term $u_x e$ once $\lvert u_x\rvert\,\Delta t > 2$. A front needs an upwind scheme or a grid that follows it.
+    - **Before training** the miss is 0.30 at $n = 128$ on KdV and under 0.001 on heat: about a poor network the linearized equation is the wrong one, and for a linear equation there is nothing to linearize.
+    - **Prior work**: Krasowski et al. (2026, arXiv 2603.15526) solve this error equation by finite differences for linear equations with the data built in, as an estimate after training. New here: the equation linearized about the network (KdV), the data misfits as the error's data, a check of the measurement by a second grid (finding 66), and its use inside training (findings 65, 66).
+
+65. **One step on the measured error cuts heat's error 2 to 5 times in mid-run.** By steps, seed 0; `correct.py`, on `filter64g25@hard`, without disturbing the run.
+
+    $$
+    \delta = -(A^\top A + \lambda I)^{-1} A^\top e_h, \qquad A = \frac{\partial u_\theta}{\partial \theta} \ \text{at the interior nodes}
+    $$
+
+    - **$A$**: a fit of values, with no derivative of $u$ in $x$ or $t$: the equation's operator is not in the matrix.
+    - **$\lambda$**: from $10^{-16}$ to $10^{-6}$ times the mean diagonal of $A^\top A$, six values. The one kept gives the smallest error when the coarse solve measures again after the step. That choice needs no exact solution, and at every reading it was the best of the six.
+    - **Unfit** $= \lVert A\delta + e_h \rVert / \lVert e_h \rVert$: the part of the measured error the step could not reach.
+
+    | Step of the run | 250 | 500 | 750 | 1,000 | 1,250 | 1,500 |
+    |---|---|---|---|---|---|---|
+    | Error before | 1.8e-06 | 4.9e-08 | 9.1e-10 | 8.5e-10 | 2.6e-10 | 1.6e-10 |
+    | Error after the step | 2.8e-06 | 1.0e-08 | 3.2e-10 | 1.8e-10 | 1.3e-10 | 1.3e-10 |
+    | Gain | 0.6 | 4.7 | 2.9 | 4.6 | 1.9 | 1.2 |
+    | Unfit | 0.62 | 0.21 | 0.34 | 0.21 | 0.50 | 0.80 |
+
+    - **$n = 64$ and $n = 128$ give the same step** (errors after within 2 %): the measurement is not what limits it.
+    - **The network is.** Near the floor 80 % of the measured error lies where $A$ has almost no reach at a damping the step survives. The same directions stop the handoff to self-scaled Broyden (finding 41).
+    - **At step 250 the step makes the error worse**, and the second measurement says so (1.4e-06 against 8.7e-07 before): the step is refused without an exact solution.
+
+66. **Rows on the measured solution inside the filter help for 500 steps and hurt after, even when the measurement is exact.** By steps, seed 0, 3,000 steps; `filter64g25u64w10`.
+
+    $$
+    \rho_j = w\,\big(u_\theta(z_j) - U(z_j)\big), \qquad U = u_{\theta_k} - e_h, \qquad w = \gamma\,\frac{\operatorname{rms}(r)}{\operatorname{rms}(e_h)}
+    $$
+
+    - **$\rho_j$**: 16 of each batch's 64 rows, at nodes $z_j$ drawn at random. They weigh every frequency of the error alike; an equation row weighs it by the operator's symbol.
+    - **$U$**: the measured solution on 64 × 64 cells, solved again every 10 steps (step $k$) and held between.
+    - **$w$**: with $\gamma = 1$ a measured row is as large as an equation row. Here $\gamma = 10$.
+    - **The second grid**: the measurement is used only if the solve on 32 cells agrees with it to within half its size. Otherwise $w = 0$ until the next solve.
+    - **Oracle**: the exact solution in place of $U$, the bound on what any coarse solver could give.
+
+    | Error at step | 250 | 500 | 1,000 | 2,000 | 3,000 |
+    |---|---|---|---|---|---|
+    | Heat (`@hard`), the filter | 1.8e-06 | 4.9e-08 | 8.5e-10 | 1.6e-10 | 2.7e-10 |
+    | Heat, with measured rows | 6.5e-07 | 2.4e-08 | 8.9e-10 | 8.2e-10 | 8.9e-10 |
+    | Heat, oracle | 5.0e-07 | 9.3e-09 | 2.2e-09 | 5.9e-10 | 5.3e-10 |
+    | KdV (`@hardx`), the filter | 2.6e-04 | 1.2e-05 | 1.1e-06 | 2.1e-07 | 9.2e-08 |
+    | KdV, with measured rows | 4.1e-04 | 3.7e-05 | 1.2e-06 | 2.6e-07 | 1.1e-07 |
+    | KdV, oracle | 8.0e-05 | 5.3e-06 | 3.5e-06 | 2.7e-07 | 3.4e-07 |
+
+    - **Early gain**: 2 to 3 times on heat with the measurement and 4 to 5 with the oracle; 2 to 3 on KdV with the oracle.
+    - **Late loss**: 2 to 5 times on heat and up to 4 on KdV, with the oracle as well. Exact values of the solution do not lower the filter's floor, so the floor is not a lack of information about $u$ (finding 69).
+    - **The second grid refuses most measurements**: 241 of 300 on heat and 286 of 300 on KdV, where 32 cells resolve nothing (finding 64). On KdV the method is then the filter with 16 fewer equation rows.
+    - **Cost**: not timed. A pair of solves is 0.3 to 0.5 s here (finding 64), several filter steps.
+    - **Dropped in this form.** What stays is the measurement itself, as an error estimate that needs no exact solution (findings 64, 65).
+
+### Size and the late floor
+
+67. **A chain of local networks in time is dropped** (M11). By steps, seed 0, 6,000 steps, with the dense $P$: the test of the network's form before any banded filter is built for it.
+
+    $$
+    u_\theta(x, t) = \sum_{m=1}^{4} w_m(t)\, N_m(x, t; \theta_m), \qquad w_m = \cos^2\!\big(\tfrac{\pi}{2} z_m\big) \ \text{for } \lvert z_m \rvert < 1, \quad z_m = \frac{\tau - c_m}{h}
+    $$
+
+    - **$N_m$**: four networks of 3 layers of 15 units, 2,164 weights together, against 2,241 in the one network of 3 × 32.
+    - **$w_m$**: windows in scaled time $\tau$ centred at $c_m$, $h$ apart. Neighbours sum to 1 and no others overlap, so a row touches two networks at most.
+
+    | Late error | Heat | Burgers | Allen–Cahn |
+    |---|---|---|---|
+    | One network (`filter64g25`) | 1.5e-09 | 8.6e-05 | 3.3e-06 |
+    | The chain (`filter64g25@chain4w15`) | 1.6e-08 | 3.7e-04 | 3.5e-05 |
+    | Times worse | 11 | 4.3 | 11 |
+
+    - **The kill rule** (more than 3 times worse at equal weights on three of five) is met on the first three; KdV and the sharp front were stopped.
+    - **What it leaves open**: size. A banded filter over this chain can at best equal these numbers. The dense $P$ still costs the square of the number of weights.
+
+68. **The filter's late floor is not round-off.** By steps, seed 0.
+
+    $$
+    P = S S^\top, \qquad F = J S = U \Sigma V^\top, \qquad S \leftarrow S\,\big(I + V D V^\top\big)/\sqrt{f}, \quad D = (I + \Sigma^2)^{-1/2} - I
+    $$
+
+    - **$S$**: a square root of $P$, carried in place of $P$ (`rfilter64g25`). The update is the same in exact arithmetic.
+    - **Why it was tried**: $P - K J P$ subtracts matrices of the size of $P$'s largest entry. With variances at the cap of $10^{12}$ that holds $P$ to about $10^{-4}$ per entry, far above the variances of the well-measured directions. $S$ has the square root of that range.
+
+    | Late error | Covariance form | Square-root form | Cap $10^{8}$ in place of $10^{12}$ |
+    |---|---|---|---|
+    | Heat, `@hard` (steps 2,250 to 3,000) | 2.4e-10 | 2.3e-10 | 1.5e-08 |
+    | KdV, `@hardx` (steps 4,500 to 6,000) | 7.6e-08 | 8.7e-08 | |
+
+    - **The floor is the same in both forms.** Round-off in $P$ is not what stops the filter.
+    - **A lower cap is 60 times worse.** The filter needs the range: the cap is reached on a quarter of the steps (1,569 of 6,000 on heat).
+
+69. **The late error is a bias on heat and a jitter on KdV** (`tail.py`, by steps, seed 0). The mean of the solution over the last part of the run, not of the weights (finding 62):
+
+    $$
+    \bar u_k = \bar u_{k-1} + \frac{u_{\theta_k} - \bar u_{k-1}}{\max(1, k/a)}, \qquad e_k = b + n_k \ \Rightarrow\ \lVert \bar e \rVert \approx \sqrt{b^2 + n^2 / N}
+    $$
+
+    - **$\bar u_k$**: the mean of the network's values on the grading grid over the last $k/a$ readings, one reading every 5 steps, $a = 20$. It is not a network.
+    - **$b$**: the part of the error that stays from step to step, the bias. **$n_k$**: the part that changes, the jitter. A mean over $N$ readings keeps $b$ and divides $n$ by $\sqrt{N}$.
+
+    | Step | Heat `@hard`, $u_\theta$ | mean | KdV `@hardx`, $u_\theta$ | mean |
+    |---|---|---|---|---|
+    | 500 | 4.9e-08 | 1.8e-08 | 1.2e-05 | 8.3e-06 |
+    | 1,000 | 8.5e-10 | 2.7e-10 | 1.1e-06 | 4.5e-07 |
+    | 1,500 | 1.6e-10 | 1.5e-10 | 5.5e-07 | 1.8e-07 |
+    | 2,000 | 1.6e-10 | 1.4e-10 | 2.1e-07 | 8.5e-08 |
+    | 2,500 | 4.3e-10 | 1.3e-10 | 3.0e-07 | 4.3e-08 |
+    | 3,000 | 2.7e-10 | 1.4e-10 | 9.2e-08 | 5.3e-08 |
+
+    - **Heat**: from 1,500 steps the mean stays at 1.3e-10 to 1.5e-10 and the network is at it or up to 3 times above. The floor is a bias: more steps, a longer memory or an average do not lower it.
+    - **KdV**: the mean is 1.7 to 6.9 times below the network at every reading from 750 steps, 2.7 times at the median, and still falling. Two thirds of the network's error there is jitter.
+    - **The same mean over the weights loses** (finding 62: 2 times worse on KdV). The weights wander along directions that barely change $u$; their mean lags, the solution's does not.
+    - **Not a method yet**: $\bar u$ lives on a grid. What it says is that the filter's gain is too large late on KdV, which a longer memory would lower (finding 71).
+
+### Error bars and the cap
+
+70. **The filter's covariance gives error bars of the right size, and a bar computed after training is steadier** (`bars.py`, by steps, seed 0, 4,000 steps).
+
+    $$
+    s(z)^2 = a(z)^\top P\, a(z), \qquad q = \frac{1}{m}\, r^\top \big(J P J^\top + I\big)^{-1} r, \qquad \text{bar}(z) = \sqrt{q}\; s(z)
+    $$
+
+    - **$a(z)$**: $\partial u_\theta(z) / \partial \theta$. **$s(z)$**: the filter's standard deviation of $u$ at the point $z$, for rows of unit noise.
+    - **$q$**: the noise the rows show, the mean over 16 fresh batches of $m = 64$ rows. It is 1 for a filter whose model holds, and $10^{-9}$ to $10^{-16}$ here: the rows are far more exact than the unit noise assumed, so $P$ alone is no bar.
+    - **Control**: the linearized Laplace bar on one sample of all the rows, with no filter: $P_L = (J^\top J + I)^{-1}$ and $q_L = \lVert r \rVert^2 / (N - p)$.
+    - **Size**: $\text{rms}(e) / \text{rms}(\text{bar})$ over 1,024 nodes, $e$ the true error. 1: the bar has the error's size; below 1 it is too wide.
+    - **Within 2**: the share of nodes with $\lvert e \rvert \le 2\,\text{bar}$. 0.95 for a normal error with that bar.
+    - **Shape**: the rank correlation of $\lvert e \rvert$ and the bar over the nodes. 1: the bar is large where the error is. **Residual**: the same with the equation's residual in place of the bar, the indicator every PINN has.
+
+    Readings from step 1,000 (14 per run), medians:
+
+    | | Size | Within 2 | Shape | Size, Laplace | Within 2 | Shape | Residual |
+    |---|---|---|---|---|---|---|---|
+    | Allen–Cahn | 0.69 | 0.95 | 0.63 | 0.23 | 1.00 | 0.64 | 0.23 |
+    | Heat | 0.66 | 1.00 | 0.25 | 0.55 | 1.00 | 0.13 | 0.09 |
+    | KdV `@hardx` | 0.66 | 1.00 | 0.66 | 0.63 | 0.99 | 0.71 | 0.34 |
+
+    - **Size.** The filter's bar is within 2 times of the error on 11, 6 and 10 of the 14 readings. The Laplace bar is within 2 times on 8 and 11 on heat and KdV and 2.6 to 6 times too wide at every reading on Allen–Cahn.
+    - **Where the filter's bar fails.** On 2, 1 and 4 readings it is 10 to 200 times too wide: $q$ comes from 16 batches and one bad batch moves it. After the filter starts $P$ again (a refused batch, between steps 3,250 and 3,500 on heat and 3,500 and 3,750 on Allen–Cahn) fewer nodes are within 2: 0.69 to 0.79 on heat, where the bar is 2 to 3 times too narrow, and 0.74 to 0.94 on Allen–Cahn. From step 1,000 the Laplace bar is at most 6.3 times too wide and at most 1.2 times too narrow.
+    - **Shape.** On Allen–Cahn and KdV both bars say where the error is (0.63 to 0.71), 2 to 3 times better than the residual. On heat neither does: the error there is one smooth mode and the bar is flat.
+    - **Before the error is small** (Allen–Cahn, steps 250 to 750, error above $10^{-3}$) both bars are 3.5 to 17 times too narrow. The bar is a linearization about the network; it holds once the network is near the solution.
+    - **What it suggested**: the Laplace bar for any trained network, since the filter's $P$ adds nothing a single factorization after training does not give. Tested in the package and dropped (finding 73).
+
+71. **A memory that grows faster is slower, and ends no lower** (by steps, seed 0, 6,000 steps).
+
+    $$
+    f_k = 1 - \frac{1}{\max(20,\; k/a)}, \qquad a = 25,\ 10,\ 5,\ 2
+    $$
+
+    - **$a$**: at step $k$ the filter remembers the last $k/a$ batches. A smaller $a$ is a longer memory and a smaller gain late (`g25`, `g10`, `g5`, `g2`).
+
+    | Late error, steps | Heat `@hard`, $a = 25$ | 10 | 5 | 2 | KdV `@hardx`, $a = 25$ | 10 |
+    |---|---|---|---|---|---|---|
+    | 500 to 1,000 | 3.4e-09 | 3.3e-08 | 3.9e-07 | 5.4e-06 | 3.2e-06 | 6.0e-06 |
+    | 2,250 to 3,000 | 2.4e-10 | 3.3e-10 | 1.1e-08 | 6.9e-07 | 1.6e-07 | 2.9e-07 |
+    | 4,750 to 6,000 | 1.5e-10 | 1.3e-10 | 1.5e-09 | 3.0e-07 | 7.6e-08 | 1.2e-07 |
+
+    - **Heat**: every longer memory is slower. $a = 10$ reaches the same floor 2,000 steps later; $a = 5$ and $a = 2$ have not reached it at 6,000.
+    - **KdV**: $a = 10$ is 1.6 to 2 times worse at every reading. The jitter of finding 69 is not removed by a smaller gain; the runs with $a = 5$ and $a = 2$ were stopped.
+    - **Kept**: $a = 25$.
+
+72. **The filter's late floor is the cap on its variances** (by steps, seed 0). Finding 68 held the cap at $10^{12}$; the square-root form can raise it.
+
+    $$
+    \text{rate}(\lambda) = \min\!\big(1 - f,\; C \lambda\big), \qquad \text{a direction stays as it is while } C\,\lambda\,k \lesssim 1
+    $$
+
+    - **$\lambda$**: the information one batch gives about a direction of the weights, $v^\top J^\top J\, v$.
+    - **$C$**: the cap on a variance. With variance at most $C$ the gain along $v$ is at most $C\lambda / (C\lambda + 1)$.
+    - **rate**: the share of the error along $v$ that one batch removes. Well-measured directions are corrected at $1 - f$, the forgetting; weak ones at $C\lambda$; after $k$ steps those with $\lambda \lesssim 1/(Ck)$ have not moved.
+    - **Why only now**: $P$ itself holds 16 decades between its variances in double precision, so a cap above $10^{12}$ needs $S$ with $P = S S^\top$ (`rfilter64c20g25`: cap $10^{20}$).
+
+    | Late error | Cap $10^{8}$ | $10^{12}$ | $10^{16}$ | $10^{20}$ | $10^{24}$ | Steps at the cap, $10^{12}$ |
+    |---|---|---|---|---|---|---|
+    | Heat `@hard` (steps 2,250 to 3,000) | 1.5e-08 | 2.4e-10 | 5.4e-12 | 3.2e-13 | 2.8e-13 | 26 % |
+    | KdV `@hardx` (4,750 to 6,000) | | 7.6e-08 | | 3.0e-08 | | 23 % |
+    | Allen–Cahn `@hard` (4,750 to 6,000) | | 5.2e-06 | | 1.8e-06 | | 3 % |
+    | Burgers `@hard` (4,750 to 6,000) | | 8.1e-05 | | 2.8e-05 | | 0 |
+
+    - **Heat**: each 4 decades of cap lower the floor 62, 44 and 17 times, up to $10^{20}$. At $10^{24}$ no variance reaches the cap in 3,000 steps and the floor is 2.8e-13. The best baseline with the same network (self-scaled Broyden `@hard`) stops at 2.0e-11 from 4,750 to 8,000 steps: the filter is 60 times below it, by steps.
+    - **KdV and Allen–Cahn**: 2.5 and 2.9 times lower. KdV's late error is mostly jitter (finding 69), which the cap does not touch.
+    - **Burgers**: the cap is never reached at $10^{12}$, so the 2.9 times is not the cap. The two forms differ by round-off alone and the runs part.
+    - **No cost**: 0 or 1 batch refused in every run, as before.
+    - **In the package**: `optimizer: filter` carries $S$ and its `cap` is $10^{20}$. Heat with the data built in ends at 9.8e-13 in place of 5.9e-10 after 3,000 steps.
+    - **Not shown**: one seed; the timed comparison; heat with the data in the loss, KdV at $10^{16}$ and heat at $10^{28}$ were still running.
+
+73. **A bar from the weights does not carry over; the error equation in random features does** (in the package, 3 × 32, Levenberg–Marquardt, seed 0). Finding 70 said to build the Laplace bar. On the package's networks it fails its own test:
+
+    | Network | Laplace bar, size | Within 2 |
+    |---|---|---|
+    | Eight networks on seven catalog problems, 200 steps of Levenberg–Marquardt | too narrow on seven, by up to 2.8 times; 1.4 times too wide on one | 0.50 to 0.98 |
+    | Heat under Adam, 500 to 10,000 steps (error 2 to 4 %) | 12 to 13 times too narrow | 0.00 to 0.15 |
+
+    - **Dropped**: a bar that is narrow by 12 times on the network most users train is worse than none. The bar measures how the rows' noise moves the weights, not the error the network cannot represent.
+
+    What replaces it is M2 without the grid:
+
+    $$
+    u = u_\theta + \sum_k c_k \phi_k, \qquad c = \arg\min_c \lVert r + J c \rVert^2, \qquad e = -\sum_k c_k \phi_k, \qquad \text{left} = \frac{\lVert r' + J' c \rVert}{\lVert r' \rVert}
+    $$
+
+    - **$\phi_k$**: 800 random features $\tanh(w_k \cdot s + b_k)$. **$r$, $J$**: the rows of the loss at the network and their derivative with respect to $c$: the error equation of finding 64, with its conditions.
+    - **left**: the share of the rows the correction leaves on fresh points. It tracks the share of the error missed (0.003 with a miss of 0.00, 0.1 with 0.08, 0.3 with 0.3 to 0.4 on heat in two dimensions).
+
+    | On the 29 catalog problems with an exact solution | Count | Against the true error |
+    |---|---|---|
+    | Trusted (left under 0.1) | 18 | within 1.4 % at every point, all 18 |
+    | Not trusted | 11 | the relative error off by 0.4 % to 79 times |
+
+    - **Trusted**: heat, wave, beam, Klein–Gordon, Schrödinger, Helmholtz and Poisson in two dimensions, heat and wave in two dimensions and time, two-field systems, and an Adam network in float32 at 4 %.
+    - **Not trusted**: thin fronts and pulses (Burgers wave, KdV, sine-Gordon, porous medium), three to five space dimensions on 800 features, the Stokes pressure, a network still at its start. No trusted fit was wrong.
+    - **Tried and dropped**: 800 more features placed where the residual is large leave 0.3 to 0.5 of the rows on the Burgers front and on KdV, against 0.6 to 0.8 without.
+    - **In the package**: `pinnrl.analysis.error_fit`. Related work: multi-stage networks (Wang and Lai, 2024), multi-level networks (Aldirany et al., 2024), the random feature method (Chen et al., 2022); here one linear solve, as a measurement with its own check.
+
 ## Verdict against the plan
 
 | Move | Gate | Result |
@@ -668,6 +947,9 @@ The figures are `results/runs_3x32.png`, `results/long/runs_3x32.png`, `results/
 | M3, filtering | Beats stage 0 on two of three; works without a full-rank covariance | **Kept, and the lead candidate**: ahead on all three at 180 s. Without the full $P$: a block per layer holds on heat and KdV and loses a factor of 20 on Burgers, and is too slow at 12,737 weights; a block per neuron fails; 64 directions keep up with Levenberg–Marquardt at 12,737 weights but lose the full filter's late lead. A memory that grows with the stream (1 batch in 25, at least 20) removes the slow start and is best or level at the end on all three. Against self-scaled Broyden with little or no Adam: ahead until 68 s on heat and 37 s on KdV, and over the whole run on Burgers on the same loss (14 times at the end). Followed by self-scaled Broyden it is the best method on heat; that handoff fails on KdV and Burgers. On Allen–Cahn ahead at every reading, 2.3 times at the end, and never on a wrong solution; at $\nu = 0.003/\pi$ it breaks down from covariance windup (finding 51). A step limit on the change in $u$ stops the sudden breakdown but not a slow drift on one seed of three; at full speed it is level with the plain filter on heat, Burgers and KdV, costs 4 times on Allen–Cahn, and stops near 0.2 on the front (findings 53, 56). Against baselines that draw their points from the residual it loses the Burgers lead, and wins it back from 30 s only by drawing its rows from the residual too (findings 57, 58). Choosing its own rows, by residual and uncertainty from 4 times as many, does better with nothing else added: 1.4 to 6 times below the best baseline on Burgers from 30 s, and no breakdown on the front (finding 59). With the data built into the network as well it fits the front by steps (finding 61; one seed, timed runs queued) |
 | M6, continuation | A cold run is not as good | Dropped at this viscosity |
 | M8, multipliers | Beats stage 0 on two of three | Dropped |
+| M2, a coarse classical solve | The coarse grid stays far below the accuracy wanted | Kept as a measurement of the error, not as an optimizer move: on 128 cells it gives the error to 0.5–3 % on heat and 2–7 % on KdV; fused into the filter's rows it gains early and loses late (findings 64–66). In the package as `pinnrl.analysis.error_map`; without a grid, in random features, as `pinnrl.analysis.error_fit` (finding 73) |
+| M10, the filter chooses its rows | Beats rows drawn from the residual on two of five | Kept: the default stream (findings 59–60) |
+| M11, a chain of local networks | At equal weights not more than 3 times worse on three of five | Dropped: 4 to 11 times worse on the first three (finding 67) |
 
 Roadmap bet R1 asks for 100 times below Adam then L-BFGS. At 60 s Levenberg–Marquardt meets it on heat and KdV and not on Burgers. At 180 s the filter meets it on all three (finding 20), on this network and these three equations only.
 
@@ -691,7 +973,7 @@ No single method meets it on all five. The filter's lead is clear on Allen–Cah
 
 The filter's own way to place them is to choose each batch by residual and uncertainty (finding 59). The residual gives the accuracy and the uncertainty stops the windup (finding 60).
 
-The bar will move once more. The initial and boundary data built into the network are published too, and by steps they gain 9 to 40 times on heat under every optimizer and lose 15 to 190 times on KdV under the filter and self-scaled Broyden (finding 61). The timed runs of each baseline with that network are queued; the table above is against the baselines without it.
+The bar will move once more. The initial and boundary data built into the network are published too, and by steps they gain 9 to 40 times on heat under every optimizer and lose 15 to 190 times on KdV under the filter and self-scaled Broyden (finding 61). The loss on KdV was the problem, not the form: as posed it lacks the slope on the right side, and with that built in too KdV gains like heat (finding 63). The timed runs of each baseline with that network are queued; the table above is against the baselines without it.
 
 ## What it does not show
 
@@ -701,13 +983,14 @@ The bar will move once more. The initial and boundary data built into the networ
 - **Baselines at their defaults.** Adam's rate and the L-BFGS history were not tuned per equation, and neither was anything in the new methods.
 - **The hybrid's 20 s** was set once and not scanned.
 - **The warm-up length of 60** was chosen once, on a 30 s test, and not scanned.
-- **The filter's constants** (forgetting 0.995, prior 1, cap $10^{12}$, the factor 2 in the check) were set once. The cap was chosen from one seed at three values.
+- **The filter's constants** (forgetting 0.995, prior 1, cap $10^{12}$, the factor 2 in the check) were set once. The cap was chosen from one seed at three values, and was the late floor (finding 72): every timed result here is at $10^{12}$.
 - **The full filter's cost grows with the square of the number of weights** per step and its memory likewise (40 MB here). The low-rank form scales and loses accuracy late; a Kronecker-factored form is untested.
 - **The rank of 64** comes from one 30 s scan on one seed. **The forgetting of 0.95** comes from one 60 s scan on one seed; the growing memory's 20 and 25 were not scanned.
 - **Low Power Mode**: the forgetting runs were made on battery at about half speed. They are compared only with controls from the same session.
 - **Findings 60 to 62 are screens**: one seed, read by steps and not by seconds. A step of the filter that chooses its rows costs 1.75 times a plain one, and with the data built in the cost per step is not yet timed. They say what to time next, not which method leads.
 - **The choice of rows was tried at 2 and 4 times the rows only**, with 48 kept.
 - **Two runs were slowed by other load** (Burgers, per-layer filter, seed 1 at 4×64: 2,413 steps against 3,286; heat, low-rank filter, seed 1 at 4×64: 20,291 against 32,455). Both are kept.
+- **PINNACLE is not run** (Lau et al., 2024): points chosen from the empirical tangent kernel, the published method nearest to the filter's choice of rows. Under self-scaled Broyden it would be one more baseline.
 - **SOAP is not run.** Self-scaled Broyden and BFGS follow the paper's protocol except the line search's constants, which the paper does not give (PyTorch's strong Wolfe search is used), and the two additions in the setup. The restart after a failed line search fired 800 to 5,200 times per run for self-scaled Broyden on heat and KdV, at most once on Burgers, never for self-scaled BFGS. Whether the method does better or worse without it is not tested.
 - **The Adam phase of 30 %** is the length used for every hybrid here, not a tuned one. A shorter phase would start the self-scaled methods sooner.
 - **The filter does not minimize the same loss as the others.** Its batch is 48 equation rows and 8 initial and 8 boundary rows, unscaled, with weight 10 on the last two. Per point, that is a weight of $80/48 \approx 1.7$ on the initial and boundary terms, against 10 in the loss of every other method:

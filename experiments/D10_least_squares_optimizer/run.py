@@ -112,6 +112,8 @@ PROBLEMS = {
         residual=lambda u, ux, uxx, uxxx, ut: ut + 6.0 * u * ux + uxxx,
         initial=lambda x: 0.5 / torch.cosh(0.5 * x) ** 2,
         boundary=lambda x, t: 0.5 / torch.cosh(0.5 * (x - t)) ** 2,
+        # u_x on the boundary: a third-order equation takes a second condition on one side
+        slope=lambda x, t: -0.5 * torch.tanh(0.5 * (x - t)) / torch.cosh(0.5 * (x - t)) ** 2,
         exact=_kdv_exact,
     ),
     # Fronts: where the filter's lead over self-scaled Broyden is (README finding 43).
@@ -169,18 +171,52 @@ class Sine(torch.nn.Module):
 ACTIVATIONS = {"tanh": torch.nn.Tanh, "sin": Sine, "gelu": torch.nn.GELU, "silu": torch.nn.SiLU}
 # With "hard" the network meets the initial and boundary data by construction (Scaler), so
 # every row a sampler draws is an equation row. With "hardic" only the initial line is
-# built in, and the boundary rows stay. The value is False, "all" or "ic".
+# built in, and the boundary rows stay. With "hardx" the slope on the right side is built in
+# as well (KdV: its waves enter from the right), with "hardxl" the slope on the left side
+# instead, as a control. The value is False, "all", "ic", "slope" or "slope_left".
 HARD = {"on": False}
 
 
-def make_net(width, depth, seed, activation="tanh"):
+def make_net(width, depth, seed, activation="tanh", chain=0):
     torch.manual_seed(seed)
-    layers, n_in = [], 2
-    for _ in range(depth):
-        layers += [torch.nn.Linear(n_in, width), ACTIVATIONS[activation]()]
-        n_in = width
-    layers.append(torch.nn.Linear(n_in, 1))
-    return torch.nn.Sequential(*layers).double()
+
+    def one():
+        layers, n_in = [], 2
+        for _ in range(depth):
+            layers += [torch.nn.Linear(n_in, width), ACTIVATIONS[activation]()]
+            n_in = width
+        layers.append(torch.nn.Linear(n_in, 1))
+        return torch.nn.Sequential(*layers).double()
+
+    return Chain([one() for _ in range(chain)]) if chain else one()
+
+
+class Chain(torch.nn.Module):
+    """A chain of local networks in time (PLAN.md, M11), on inputs scaled to [-1, 1]:
+
+        N(s, tau) = sum_m w_m(tau) N_m(s, z_m),    z_m = (tau - c_m) / h,
+        w_m = cos^2(pi z_m / 2) for |z_m| < 1, else 0
+
+    with centres c_m = m h and h = 1 / (M - 1) on tau in [0, 1]. Neighbouring windows sum
+    to 1 (cos^2 + sin^2) and no others overlap, so a row touches at most two networks and
+    J^T J is block tridiagonal. w_m is once differentiable in time, which first-order-in-
+    time equations need."""
+
+    def __init__(self, nets):
+        super().__init__()
+        assert len(nets) >= 2
+        self.nets = torch.nn.ModuleList(nets)
+        self.h = 1.0 / (len(nets) - 1)
+
+    def forward(self, scaled):
+        s, tau = scaled[:, :1], 0.5 * (scaled[:, 1:] + 1.0)
+        out = 0.0
+        for m, net in enumerate(self.nets):
+            z = (tau - m * self.h) / self.h
+            inside = z.abs() < 1.0
+            window = torch.where(inside, torch.cos(0.5 * math.pi * z) ** 2, torch.zeros_like(z))
+            out = out + window * net(torch.cat([s, z], dim=1))
+        return out
 
 
 def sample(problem, generator, sizes=None):
@@ -212,7 +248,15 @@ class Scaler(torch.nn.Module):
     term vanishes there, so no loss weight is needed.
 
     ``hard="ic"`` builds in the initial line only, u = u0(x) + tau N, and leaves the sides
-    to the loss."""
+    to the loss.
+
+    ``hard="slope"`` also builds in u_x = b_x on the right side, the third condition of an
+    equation with u_xxx (its waves travel left, so two conditions belong to the right):
+
+        u = g + c(s) sigma(t) + tau (1 + s) (1 - s)^2 N,    c = -(x1 - x0) (1 - s^2) / 4,
+
+    with sigma(t) the slope that g lacks at x1. c vanishes on both sides and dc/dx = 1 at
+    x1; sigma(t0) = 0 when the data agree at the corner."""
 
     def __init__(self, net, problem, hard=False):
         super().__init__()
@@ -222,6 +266,11 @@ class Scaler(torch.nn.Module):
         hi = torch.tensor([spec["x"][1], spec["t"][1]], dtype=torch.float64)
         self.register_buffer("lo", lo)
         self.register_buffer("span", hi - lo)
+        if hard in ("slope", "slope_left"):
+            end = spec["x"][1 if hard == "slope" else 0]
+            side = torch.tensor([end], dtype=torch.float64, requires_grad=True)
+            (slope,) = torch.autograd.grad(spec["initial"](side).sum(), side)
+            self.initial_slope = float(slope)
 
     def forward(self, z):
         scaled = 2.0 * (z - self.lo) / self.span - 1.0
@@ -235,11 +284,19 @@ class Scaler(torch.nn.Module):
             return spec["initial"](x) + tau * out
         left = torch.full_like(x, spec["x"][0])
         right = torch.full_like(x, spec["x"][1])
-        g = (
-            spec["initial"](x)
-            + 0.5 * (1.0 - s) * (spec["boundary"](left, t) - spec["initial"](left))
-            + 0.5 * (1.0 + s) * (spec["boundary"](right, t) - spec["initial"](right))
-        )
+        d_left = spec["boundary"](left, t) - spec["initial"](left)
+        d_right = spec["boundary"](right, t) - spec["initial"](right)
+        g = spec["initial"](x) + 0.5 * (1.0 - s) * d_left + 0.5 * (1.0 + s) * d_right
+        if self.hard == "slope":
+            width = spec["x"][1] - spec["x"][0]
+            sigma = spec["slope"](right, t) - self.initial_slope - (d_right - d_left) / width
+            g = g - 0.25 * width * (1.0 - s * s) * sigma
+            return g + tau * (1.0 + s) * (1.0 - s) ** 2 * out
+        if self.hard == "slope_left":  # the control: the slope on the side that needs none
+            width = spec["x"][1] - spec["x"][0]
+            sigma = spec["slope"](left, t) - self.initial_slope - (d_right - d_left) / width
+            g = g + 0.25 * width * (1.0 - s * s) * sigma
+            return g + tau * (1.0 - s) * (1.0 + s) ** 2 * out
         return g + tau * (1.0 - s * s) * out
 
 
@@ -315,6 +372,7 @@ def residual_rows(problem, model, weights=(W_IC, W_BC)):
         return torch.cat(blocks)
 
     rows.physics = physics
+    rows.value = u  # u(params, z) at one point, for rows on the solution itself
     return rows, jacobian
 
 
@@ -834,6 +892,7 @@ def run_filter(
     trust=None,
     select=None,
     average=None,
+    measure=None,
 ):
     """M3. Training as filtering. Each step draws ``batch`` fresh rows (three quarters in the
     domain, the rest on the initial line and the boundary), never seen again, and applies an
@@ -850,7 +909,8 @@ def run_filter(
     ``warm`` starts P as the posterior of one full sample at the incoming weights,
     (J^T J + I / prior)^{-1}, for weights that another optimizer has already moved.
 
-    ``keep``, a dict, receives the final P under "P" for an optimizer that follows.
+    ``keep``, a dict, receives P under "P" after every step, for an optimizer that follows
+    or a reading that asks for it.
 
     ``loss_weights`` multiply the squares of the initial and boundary rows. The rows are
     unscaled and the batch is 3/4 equation rows, so per point the batch weighs those terms
@@ -905,7 +965,22 @@ def run_filter(
         mean_k = mean_{k-1} + (theta_k - mean_{k-1}) / max(1, k / a)
 
     The filter itself goes on from theta. With fresh rows at every step and a finite memory
-    its weights keep moving around the minimum; the average does not."""
+    its weights keep moving around the minimum; the average does not.
+
+    ``measure`` = (n, every, count, gamma, oracle): M2 inside the filter. Every ``every``
+    steps a coarse solver (``coarse.py``, n x n cells) solves the equation linearized about
+    the network for its error e_h, and u_theta - e_h at the grid's nodes is held as a
+    measurement U of the solution. Each batch then gives up ``count`` equation rows for
+    rows on the solution itself, at nodes drawn at random,
+
+        w (u_theta(z_j) - U(z_j)),    w = gamma rms(r) / rms(e_h)   (both on the grid)
+
+    so a measured row is as large as an equation row when gamma = 1. The equation rows
+    weigh an error by the operator's symbol (the square of the frequency for u_xx); these
+    weigh every frequency alike. The measurement is trusted only if the solve on n/2 cells
+    agrees with it to within half its size (Richardson); otherwise w = 0 until the next
+    solve. ``oracle`` puts the exact solution in place of U: the bound on what a perfect
+    coarse solver could give."""
     weights = Weights(model)
     theta = weights.read()
     rows, jacobian = residual_rows(problem, model, loss_weights)
@@ -932,7 +1007,48 @@ def run_filter(
         P = torch.cholesky_inverse(torch.linalg.cholesky(information))
     eye = torch.eye(batch, dtype=theta.dtype)
     it, stats = 0, {"iterations": 0, "rejected": 0, "batch": batch, "capped": 0}
-    scale = torch.ones(batch, dtype=theta.dtype)
+    if measure:
+        assert not select and not huber and not stream, "measure: with the plain stream only"
+        import coarse
+
+        sizes = (sizes[0] - measure[2], *sizes[1:])
+        held = {"w": 0.0}
+        stats.update(measured=0, untrusted=0)
+
+        def value_rows(tree, zs):
+            """The network at ``zs`` and its gradient with respect to the weights."""
+            values = vmap(rows.value, in_dims=(None, 0))(tree, zs)
+            per_point = vmap(grad(rows.value, argnums=0), in_dims=(None, 0))(tree, zs)
+            flat = [per_point[name].reshape(zs.shape[0], -1) for name in tree]
+            return values, torch.cat(flat, dim=1)
+
+        def remeasure():
+            n, _, _, gamma, oracle = measure
+            spec = PROBLEMS[problem]
+            fine, half = (
+                coarse.coarse_error(spec, model, n),
+                coarse.coarse_error(spec, model, n // 2),
+            )
+            e = fine["e"]
+            apart = (e[::2, ::2] - half["e"]).pow(2).mean().sqrt()
+            size = e[::2, ::2].pow(2).mean().sqrt()
+            trusted = bool(torch.isfinite(apart)) and float(apart) < 0.5 * float(size)
+            if oracle:
+                xx, tt = fine["x"].numpy()[None, :], fine["t"].numpy()[:, None]
+                e = fine["u"] - torch.tensor(spec["exact"](xx, tt) + 0.0 * xx)
+                trusted = True
+            inner = (slice(1, None), slice(1, -1))  # not the initial line, not the sides
+            xs, ts = fine["x"][inner[1]], fine["t"][inner[0]]
+            held["z"] = torch.stack([xs.repeat(len(ts)), ts.repeat_interleave(len(xs))], 1)
+            held["U"] = (fine["u"] - e)[inner].reshape(-1)
+            scale_r = fine["r"].pow(2).mean().sqrt()
+            scale_e = e.pow(2).mean().sqrt().clamp_min(1e-300)
+            held["w"] = float(gamma * scale_r / scale_e) if trusted else 0.0
+            stats["measured"] += 1
+            stats["untrusted"] += int(not trusted)
+            stats["apart"] = float(apart / size.clamp_min(1e-300))
+
+    scale = torch.ones(sum(sizes), dtype=theta.dtype)
     mean = theta.clone() if average else None
     while clock.tick() < budget:
         if average:
@@ -968,6 +1084,14 @@ def run_filter(
         else:
             r = scale * rows(tree, *pts, counts=unit)
             J = scale[:, None] * jacobian(tree, *pts, counts=unit)
+            if measure:
+                if it % measure[1] == 0:
+                    remeasure()  # the model holds theta here
+                chosen = torch.randint(held["z"].shape[0], (measure[2],), generator=generator)
+                zs, target = held["z"][chosen], held["U"][chosen]
+                values, slopes = value_rows(tree, zs)
+                r = torch.cat([r, held["w"] * (values - target)])
+                J = torch.cat([J, held["w"] * slopes])
             PJt = P @ J.T
         robust = None
         if huber is not None:
@@ -992,6 +1116,9 @@ def run_filter(
             gain = gain.T
             cand = theta - gain @ r
             after_rows = scale * rows(weights.tree(cand), *pts, counts=unit)
+            if measure:
+                moved = vmap(rows.value, in_dims=(None, 0))(weights.tree(cand), zs)
+                after_rows = torch.cat([after_rows, held["w"] * (moved - target)])
             if robust is not None:
                 after_rows = robust * after_rows
             after = float(after_rows.norm())
@@ -1034,9 +1161,157 @@ def run_filter(
             mean = mean + (theta - mean) / max(1.0, it / average)
         weights.write(mean if average else theta)
         it += 1
+        if keep is not None:
+            keep["P"] = P  # at every step, for a reading that asks for it (bars.py)
     stats["iterations"] = it
     if keep is not None:
         keep["P"] = P
+    return stats
+
+
+def run_filter_root(
+    problem,
+    model,
+    clock,
+    budget,
+    generator,
+    batch=64,
+    prior=1.0,
+    cap=1e12,
+    grow=(20.0, 1.0 / 25),
+    select=None,
+):
+    """The filter of :func:`run_filter` in square-root form: it carries S with P = S S^T.
+
+        F = J S = U diag(sigma) V^T        (thin SVD, batch by batch)
+        theta -= S V diag(sigma / (sigma^2 + 1)) U^T r
+        S <- S (I + V diag(d) V^T) / sqrt(f),     d = (1 + sigma^2)^(-1/2) - 1
+
+    This is the same update: (I + V diag(d) V^T)^2 = (I + F^T F)^-1, so the new S S^T is
+    P - P J^T (J P J^T + I)^-1 J P. The cap scales the rows of S.
+
+    Why: the covariance form subtracts two matrices of the size of P's largest entry, so it
+    holds P to about 1e-16 of that entry: 1e-4 once variances reach the cap of 1e12, far
+    above the variances of the well-measured directions. S has the square root of that
+    range, and S S^T cannot lose positivity. Three products of n x n by 64 a step in place
+    of two.
+
+    ``select`` as in :func:`run_filter`; the scores need only F F^T + I."""
+    weights = Weights(model)
+    theta = weights.read()
+    rows, jacobian = residual_rows(problem, model)
+    sizes = (batch - 2 * (batch // 8), batch // 8, batch // 8)
+    if HARD["on"] == "ic":
+        sizes = (batch - batch // 8, 0, batch // 8)
+    elif HARD["on"]:
+        sizes = (batch, 0, 0)
+    unit = (1, 1, 1)
+    n = theta.numel()
+    root = math.sqrt(prior) * torch.eye(n, dtype=theta.dtype)
+    it, stats = 0, {"iterations": 0, "rejected": 0, "batch": batch, "capped": 0}
+    while clock.tick() < budget:
+        draw = ((select[2] or select[1]) * sizes[0], *sizes[1:]) if select else sizes
+        pts = sample(problem, generator, draw)
+        tree = weights.tree(theta)
+        if select and (select[2] or select[0] == "res"):
+            size = residual_values(problem, model, pts[0])
+            if select[0] == "res":
+                kept = size.topk(sizes[0]).indices
+            else:
+                q = size / size.mean().clamp_min(1e-300) + 1.0
+                kept = torch.multinomial(q, select[1] * sizes[0], generator=generator)
+            pts = (pts[0][kept], *pts[1:])
+        r = rows(tree, *pts, counts=unit)
+        F = jacobian(tree, *pts, counts=unit) @ root
+        if select and select[0] != "res":
+            A = F @ F.T + torch.eye(F.shape[0], dtype=theta.dtype)
+            edge = list(range(pts[0].shape[0], F.shape[0]))
+            chosen = sorted(pick_rows(A, r, edge, sizes[0], select[0]))
+            index = torch.tensor(chosen + edge)
+            pts = (pts[0][torch.tensor(chosen)], *pts[1:])
+            r, F = r[index], F[index]
+        U, sigma, Vh = torch.linalg.svd(F, full_matrices=False)
+        SV = root @ Vh.T
+        cand = theta - SV @ ((sigma / (sigma * sigma + 1.0)) * (U.T @ r))
+        after = float(rows(weights.tree(cand), *pts, counts=unit).norm())
+        if math.isfinite(after) and after <= 2.0 * float(r.norm()):
+            theta = cand
+            f = 1.0 - 1.0 / max(grow[0], grow[1] * it) if grow else 0.995
+            shrinkage = (1.0 + sigma * sigma).rsqrt() - 1.0
+            root = (root + SV @ (shrinkage[:, None] * Vh)) / math.sqrt(f)
+            variance = (root * root).sum(1)
+            shrink = torch.clamp(cap * prior / variance.clamp_min(1e-300), max=1.0).sqrt()
+            if bool((shrink < 1.0).any()):
+                root = shrink[:, None] * root
+                stats["capped"] += 1
+        else:
+            root = math.sqrt(prior) * torch.eye(n, dtype=theta.dtype)
+            stats["rejected"] += 1
+        weights.write(theta)
+        it += 1
+    stats["iterations"] = it
+    return stats
+
+
+def run_filter_information(
+    problem, model, clock, budget, generator, batch=64, prior=1.0, cap=1e12, grow=(20.0, 1.0 / 25)
+):
+    """The filter of :func:`run_filter` in information form: the same estimator, other
+    arithmetic. It carries Lambda = P^-1 and solves for each step,
+
+        Lambda+ = Lambda + J^T J,   theta -= Lambda+^-1 J^T r,
+        Lambda = f Lambda+ + (1 - f) I / (cap prior)
+
+    The last term is the cap: a direction no row measures settles at variance cap * prior.
+
+    Why: in double precision the covariance form holds P to about 1e-16 of its largest
+    entry. With variances at the cap of 1e12 that is 1e-4 per entry, far above the variances
+    of the directions the rows measure well, so every update adds noise there, as process
+    noise would. Lambda is held to 1e-16 of *its* largest entry: the well-measured
+    directions are exact and the unmeasured ones are lost, which only bounds their growth.
+
+    A Cholesky factorization of all the weights at every step, 6 times the cost of the
+    covariance form: a diagnostic of the arithmetic, not a method to time."""
+    weights = Weights(model)
+    theta = weights.read()
+    rows, jacobian = residual_rows(problem, model)
+    sizes = (batch - 2 * (batch // 8), batch // 8, batch // 8)
+    if HARD["on"] == "ic":
+        sizes = (batch - batch // 8, 0, batch // 8)
+    elif HARD["on"]:
+        sizes = (batch, 0, 0)
+    unit = (1, 1, 1)
+    n = theta.numel()
+    eye = torch.eye(n, dtype=theta.dtype)
+    information = eye / prior
+    it, stats = 0, {"iterations": 0, "rejected": 0, "batch": batch, "jitter": 0}
+    while clock.tick() < budget:
+        pts = sample(problem, generator, sizes)
+        tree = weights.tree(theta)
+        r = rows(tree, *pts, counts=unit)
+        J = jacobian(tree, *pts, counts=unit)
+        after_update = information + J.T @ J
+        # Eigenvalues below 1e-16 of the largest are rounding noise and may be negative.
+        jitter, info = 0.0, 1
+        while info != 0:
+            factor, info = torch.linalg.cholesky_ex(after_update + jitter * eye)
+            info = int(info)
+            if info != 0:
+                jitter = max(10.0 * jitter, 1e-16 * float(after_update.diagonal().max()))
+                stats["jitter"] += 1
+        step = torch.cholesky_solve((J.T @ r)[:, None], factor)[:, 0]
+        cand = theta - step
+        after = float(rows(weights.tree(cand), *pts, counts=unit).norm())
+        if math.isfinite(after) and after <= 2.0 * float(r.norm()):
+            theta = cand
+            f = 1.0 - 1.0 / max(grow[0], grow[1] * it)
+            information = f * after_update + ((1.0 - f) / (cap * prior)) * eye
+        else:
+            information = eye / prior
+            stats["rejected"] += 1
+        weights.write(theta)
+        it += 1
+    stats["iterations"] = it
     return stats
 
 
@@ -1470,12 +1745,30 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
     name = method
     method, _, arch = method.partition("@")
     options = set(arch.split("+")) if arch else set()
-    unknown = options - set(ACTIVATIONS) - {"hard", "hardic"}
+    # "chain4w15": four local networks in time (Chain), each of width 15
+    chained = next(
+        (re.fullmatch(r"chain(\d+)(?:w(\d+))?", o) for o in options if "chain" in o), None
+    )
+    options = {o for o in options if not o.startswith("chain")}
+    unknown = options - set(ACTIVATIONS) - {"hard", "hardic", "hardx", "hardxl"}
     assert not unknown, unknown
+    chain = int(chained.group(1)) if chained else 0
+    if chained and chained.group(2):
+        width = int(chained.group(2))
     activation = next((o for o in options if o in ACTIVATIONS), "tanh")
-    HARD["on"] = "ic" if "hardic" in options else ("all" if "hard" in options else False)
+    HARD["on"] = (
+        "ic"
+        if "hardic" in options
+        else "slope"
+        if "hardx" in options
+        else "slope_left"
+        if "hardxl" in options
+        else "all"
+        if "hard" in options
+        else False
+    )
     generator = torch.Generator().manual_seed(1000 + seed)
-    model = Scaler(make_net(width, depth, seed, activation), problem, hard=HARD["on"])
+    model = Scaler(make_net(width, depth, seed, activation, chain), problem, hard=HARD["on"])
     points, values = reference(problem)
     clock = (StepClock if by_steps else Clock)(model, points, values, every)
     clock.tick(force=True)
@@ -1506,6 +1799,39 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
         first = run_lm(problem, model, clock, float(method[8:].rstrip("w")), generator)
         stats = run_filter(problem, model, clock, budget, generator, warm=warm)
         stats["lm_iterations"] = first["iterations"]
+    elif method.startswith("rfilter"):
+        # rfilter64g25, rfilter64g25xg4, rfilter64c8g25: the filter in square-root form
+        found = re.fullmatch(r"rfilter(\d+)(?:c(\d+))?g(\d+)(?:x(g|r)?(\d+)(?:p(\d+))?)?", method)
+        assert found, method
+        size, exponent, every, score, factor, pre = found.groups()
+        score = {"g": "gain", "r": "res", None: "info"}[score]
+        stats = run_filter_root(
+            problem,
+            model,
+            clock,
+            budget,
+            generator,
+            batch=int(size),
+            cap=10.0 ** int(exponent or 12),
+            grow=(20.0, 1.0 / int(every)),
+            select=(score, int(factor), int(pre) if pre else None) if factor else None,
+        )
+    elif method.startswith("ifilter"):
+        # ifilter64g25: the growing-memory filter in information form (a check of the
+        # covariance form's arithmetic); ifilter64c8g25: with the cap at 1e8
+        found = re.fullmatch(r"ifilter(\d+)(?:c(\d+))?g(\d+)", method)
+        assert found, method
+        size, exponent, every = found.groups()
+        stats = run_filter_information(
+            problem,
+            model,
+            clock,
+            budget,
+            generator,
+            batch=int(size),
+            cap=10.0 ** int(exponent or 12),
+            grow=(20.0, 1.0 / int(every)),
+        )
     elif method.startswith("ldfilter"):
         size, _, rank = method[8:].partition("r")  # ldfilter64r64: low rank plus diagonal
         stats = run_filter_lowrank_diag(
@@ -1557,12 +1883,14 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
         # most a quarter of its scale
         found = re.fullmatch(
             r"filter(\d+)(?:c(\d+))?(?:f(\d+))?(?:g(\d+))?(m?)(dir)?(t?)"
-            r"(?:x(g|r)?(\d+)(?:p(\d+))?)?(rad|radw)?(?:h(\d+))?(d?)(?:a(\d+))?",
+            r"(?:x(g|r)?(\d+)(?:p(\d+))?)?(rad|radw)?(?:h(\d+))?(d?)(?:a(\d+))?"
+            r"(?:u(\d+)(o?)(?:w(\d+))?(?:e(\d+))?(?:n(\d+))?)?",
             method,
         )
         assert found, method
         size, exponent, keep, every, matched, direct, limit = found.groups()[:7]
-        score, factor, pre, stream, huber, damped, tail = found.groups()[7:]
+        score, factor, pre, stream, huber, damped, tail = found.groups()[7:14]
+        cells, oracle, gamma, refresh, count = found.groups()[14:]
         score = {"g": "gain", "r": "res", None: "info"}[score]
         stats = run_filter(
             problem,
@@ -1587,6 +1915,19 @@ def run_one(problem, method, seed, budget, width, depth, every, by_steps=False):
             select=(score, int(factor), int(pre) if pre else None) if factor else None,
             # filter64g25a4: the weights read are the average over the last quarter
             average=float(tail) if tail else None,
+            # filter64g25u64: 16 rows of each batch on a coarse solver's measurement of the
+            # solution (64 x 64 cells, solved again every 10 steps); u64o: on the exact
+            # solution; w10: those rows weighted 10 times; e50: solved every 50 steps;
+            # n32: 32 rows
+            measure=(
+                int(cells),
+                int(refresh or 10),
+                int(count or 16),
+                float(gamma or 1),
+                bool(oracle),
+            )
+            if cells
+            else None,
         )
     elif method in ("al", "lm_w1"):
         stats = run_al(problem, model, clock, budget, generator, multipliers=method == "al")

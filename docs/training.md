@@ -438,7 +438,7 @@ print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.tru
 
 1. `fit.error` is the error on `fit.points`; `fit.at(points)` gives it anywhere and `fit.corrected(points)` is the network with it taken off.
 2. Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of `lm`, errors from 4e-06 to 0.3): 18 fits are trusted and all 18 are within 1.4 % of the true error at every point of the sample. They include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %.
-3. The other 11 are not trusted, and are wrong by 0.4 % to 13 times:
+3. The other 11 are not trusted, and their relative error is off by 0.4 % to 79 times:
 
     | Why | Problems | `left` |
     |---|---|---|

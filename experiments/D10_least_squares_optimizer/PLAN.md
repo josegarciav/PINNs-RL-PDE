@@ -44,7 +44,7 @@ $$
 
 - **$\mathcal{A}_h$**: the equation linearized about $u_{\theta_k}$ on a coarse grid. Its inverse costs milliseconds.
 - **Why**: gradient methods on PINNs are slow in proportion to the conditioning of the operator (up to the fourth power of the highest frequency for a second-order equation). $\mathcal{A}_h^{-1}$ removes exactly that factor. The fit that remains is a regression, which is easy.
-- **Known**: operator preconditioning as an analysis; defect correction in numerical analysis. **Not found**: a classical coarse solve inside a PINN optimizer loop.
+- **Known**: operator preconditioning as an analysis; defect correction in numerical analysis; the error of a trained PINN from a finite-difference solve of the same defect equation, after training, for linear equations with the data built in (Krasowski et al., 2026, arXiv 2603.15526). **Not found**: the equation linearized about the network for nonlinear problems, a second grid as the check, and the solve inside the optimizer loop.
 - **Test**: heat and Burgers. **Kill** if the coarse grid needed approaches the accuracy wanted, since then the solver alone is the answer.
 
 ### M3. Optimization as filtering (facts 1, 2, 5)
@@ -130,6 +130,35 @@ $$
 - **First version**: a bandit over the moves. **Then**: a policy trained across equations and tested on equations it has not seen.
 - **Baseline**: the best single move, and a fixed schedule.
 
+### M10. The optimizer chooses its rows (facts 1, 2)
+
+Added after the first results. M3 carries the uncertainty of the weights, so it can say which row is worth measuring next:
+
+$$
+j^\star = \arg\max_j \frac{\tilde r_j^{\,2}\, s_j}{s_j + 1}, \qquad s_j = J_j \tilde P J_j^\top
+$$
+
+- **$\tilde r_j$**: the residual of candidate row $j$ after the rows already picked. **$s_j$**: its predicted variance given them.
+- **The score**: how far row $j$'s square is expected to fall when it is measured. Large residual and large uncertainty together.
+- **Why**: residual-based sampling (RAR, RAD) uses $r$ alone. A recursive estimator fails where no row measures a direction (covariance windup, a lack of persistent excitation). In system identification the regressors are given; here they can be chosen.
+- **Known**: optimal experimental design, greedy D-optimal selection, residual-based sampling; points chosen from the empirical tangent kernel (PINNACLE, Lau et al., 2024), the nearest work. **Not found**: the row chosen from the covariance a recursive optimizer already carries, scored by residual and uncertainty together.
+- **Test**: against uniform rows and rows drawn from the residual, same filter. **Kill** if it does not beat residual rows on two of five equations.
+
+### M11. A chain of local networks, filtered exactly (facts 1, 5)
+
+M3's covariance costs the square of the number of weights, and every cheaper form tried loses its late lead. Change the network, not the filter:
+
+$$
+u_\theta(x, t) = \sum_{m=1}^{M} w_m(t)\, N_m(x, t; \theta_m), \qquad \Lambda = \sum_k f^{\,K-k} J_k^\top J_k \;\; \text{block tridiagonal}
+$$
+
+- **$w_m$**: windows in time that sum to 1, each overlapping only its neighbours. **$N_m$**: a small network with weights $\theta_m$.
+- **$\Lambda$**: the information matrix, the inverse of $P$. A row at time $t$ touches at most two networks, so $\Lambda$ has blocks only between neighbours, exactly.
+- **The step**: $\Lambda\, \delta = -J^\top r$ by a block Cholesky factorization. Cost $M n_b^3$ for blocks of $n_b$ weights, against $(M n_b)^2$ per row for the dense $P$: linear in the number of networks.
+- **Causality**: with the stream ordered in time only the blocks of the current window change. The filter becomes a fixed-lag smoother along $t$.
+- **Known**: networks on overlapping subdomains (finite-basis PINNs), time marching, the Kalman smoother. **Not found**: the exact banded filter over such a chain.
+- **Test**: 4 networks of 560 weights against one of 2,241 with the dense $P$, by steps and by seconds; then 16 networks on a window 4 times longer. **Kill** if at equal weights it is more than 3 times worse on three of five equations.
+
 ## Order of work and gates
 
 | Stage | Work | Gate to pass |
@@ -163,10 +192,12 @@ Stages 0 to 2 are measured in [README.md](README.md) (heat, Burgers, KdV; 60 s a
 | M3 against self-scaled Broyden | Mixed. Against its best form (little or no Adam first): ahead until 68 s on heat and 37 s on KdV; on Burgers ahead at every reading, 14 times at the end, on the same loss, but only while Broyden draws uniform points (see below) |
 | M3 on fronts | Allen–Cahn: ahead of every baseline at every reading (250 times at 20 s, 2.3 times at 180 s), never on a wrong solution. Burgers at $\nu = 0.003/\pi$: the filter breaks down from covariance windup; with a step limit on the change in $u$ it stops near 0.2, and one seed of three drifts. Levenberg–Marquardt on points drawn from the residual, itself a baseline, fits the front to 1.1e-03 |
 | M3 against residual-point baselines | Self-scaled Broyden with points drawn from the residual is 30 times better on Burgers and takes the filter's lead there. The filter with the step limit and residual rows leads Burgers from 30 s by 1.5 to 3 times and is level after 120 s |
-| M3 choosing its rows | **Kept, the new default stream for M3.** From 4 times as many equation rows, the 48 that a pivoted Cholesky of $J P J^\top + I$ picks by residual and uncertainty. Burgers: 8.9e-06, 1.4 to 6 times below the best baseline at every reading from 30 s. Allen–Cahn: ahead of every baseline, 1.6 times behind the plain filter. No breakdown on the sharp front (stops at 0.32). KdV 3 times worse than the plain filter. A step costs 1.75 times |
-| M3 with the data built in | Open, by steps on one seed: with rows chosen and $u = g + \tau (1 - s^2) N$ the filter fits the sharp front (8.3e-04) and gains 9 times on heat and 2 on Burgers; KdV is 15 times worse. Timed runs queued, against the baselines with the same network |
+| M10, M3 choosing its rows | **Kept, the new default stream for M3.** From 4 times as many equation rows, the 48 that a pivoted Cholesky of $J P J^\top + I$ picks by residual and uncertainty. Burgers: 8.9e-06, 1.4 to 6 times below the best baseline at every reading from 30 s. Allen–Cahn: ahead of every baseline, 1.6 times behind the plain filter. No breakdown on the sharp front (stops at 0.32). KdV 3 times worse than the plain filter. A step costs 1.75 times |
+| M3 with the data built in | Kept, by steps on one seed: with rows chosen and $u = g + \tau (1 - s^2) N$ the filter fits the sharp front (8.3e-04) and gains 9 times on heat and 2 on Burgers. KdV was 15 to 190 times worse because the problem lacked its third condition, the slope on the right side: with it built in, KdV gains too (finding 63). Timed runs queued, against the baselines with the same network |
 | M3, then self-scaled Broyden | Kept for heat: best at every reading, 2 to 4 times below self-scaled Broyden at the end. Fails on KdV (slow) and Burgers (the error rises) |
 | M3, low rank (64 directions) | Kept for size: level with stage 0 at 12,737 weights and 600 s, 17 times ahead on heat at 60 s; stops at stage 0's level where the full filter goes 10 to 70 times lower |
+| M2, as a measurement | Kept as a check, not as an optimizer move. A solve on 128 × 128 cells gives the error of the network to 0.5–3 % on heat and 2–7 % on KdV, without the solution; it fails on Burgers' front. One correction step gains up to 4.7 times. Rows fused into the filter gain early and lose late: dropped (README findings 64–66) |
+| M11 | Dropped under its kill rule: four networks of 3 × 15 in a chain are 11, 4.3 and 11 times worse than one of 3 × 32 on heat, Burgers and Allen–Cahn, with the dense $P$ (finding 67) |
 | M6 | Dropped at this viscosity: no better than a cold start with 4, 8 or 16 stages |
 | M8 | Dropped: worse than the same penalty without multipliers. Loss weights of 1 beat the weights of 10 used so far |
 
@@ -204,12 +235,22 @@ Stage 2b, measured so far (item 2):
   11. **What the choice needs** (finding 60, by steps, one seed). The largest residuals alone give 4.5 of the 8.6 times on Burgers and do not stop the breakdown on the front (402 steps refused). Information alone stops it (4 refused) and is 24 times worse on Allen–Cahn. Both together, on 4 times the rows, do both. Twice the rows are too few unless screened by residual from 8 times.
   12. **The data built into the network** (finding 61, by steps, one seed): $u = g + \tau (1 - s^2) N$. With rows chosen as well, the filter fits the sharp front: 8.3e-04, where neither change alone goes below 0.1. Heat gains 9 to 38 times under every optimizer. KdV loses 140 to 190 times under the filter and self-scaled Broyden, cause unknown. The same network under Levenberg–Marquardt on residual points reaches 7.2e-04 on the front in 1,000 steps: it is a baseline, and the bar moves again.
   13. **Dropped** (finding 62): $\sin$ in place of $\tanh$ (worse under the filter and Levenberg–Marquardt, and the windup stays, so saturated units are not its cause); a mean over the last weights (no gain: the weights are still moving).
+  14. **KdV needs its slope on the right side** (finding 63). $d\omega/dk = -3k^2 < 0$: every wave travels left, so two conditions belong on the right side. With $u$ and $u_x$ built in there, the built-in data help KdV as they help heat.
+  15. **A coarse solve measures the error** (findings 64–66, M2). Useful as a check that needs no exact solution; not as rows for the filter.
+  16. **The chain is dropped** (finding 67, M11). Size stays open.
+  17. **The late floor is not round-off, and not the same thing on every equation** (findings 68–69). A square-root filter stops at the same error; a lower cap is 60 times worse. On heat with the data built in the floor is a bias (the mean of $u$ over the last steps equals it). On KdV two thirds of the late error is jitter: the mean of $u$ is 2.7 times below the network.
+  18. **Error bars** (finding 70). The filter's $P$ gives bars of the error's size on 6 to 11 of 14 readings and a Laplace bar after training is steadier; in the package the Laplace bar is 1 to 3 times too narrow, 12 times on an Adam network, and is dropped (finding 73).
+  19. **A longer memory does not help** (finding 71): slower on heat, 1.6 to 2 times worse on KdV.
+  20. **The late floor is the cap** (finding 72). A direction measured with information $\lambda$ is corrected at the rate $\min(1 - f, C\lambda)$. In square-root form with $C = 10^{20}$: heat 3.2e-13 in place of 2.4e-10, 60 times below self-scaled Broyden's floor by steps; KdV and Allen–Cahn 2.5 and 2.9 times lower. In the package.
+  21. **The error equation in random features** (finding 73): one linear solve measures the error within 1.4 % on 18 of 29 catalog problems and says so on the other 11. In the package as `error_fit`.
 - **Next** (the bar now includes residual points, and soon the data built in):
   1. **Time it** (queued, needs mains power): the filter choosing its rows with the data built in, against Levenberg–Marquardt and self-scaled Broyden on residual points with the same network, 180 s, 3 seeds, all five equations.
-  2. **Why the built-in data fail on KdV** (running): the initial line alone built in, $u = u_0 + \tau N$, under each optimizer. If it holds, the factor $1 - s^2$ on the sides is the cause.
+  2. **Why the built-in data fail on KdV**: answered, item 14.
   3. **A cheaper choice.** The Jacobian and $P J^\top$ of 4 times the rows cost 0.75 of a step. Candidates: screen by residual first (no Jacobian), score with a low-rank $P$, choose every few steps and reuse.
   4. **KdV and heat late.** Self-scaled Broyden is 3 to 200 times below the filter after the first minute. Whether a batch that grows late, or a fixed set held for a while, closes it.
-  5. **Size.** Every result here is at 2,241 weights. A form of $P$ that keeps the correlations at 10,000 weights is still the open problem; the choice of rows needs only $J P J^\top$ on the candidates.
+  5. **Size.** Every result here is at 2,241 weights, no cheaper form of $P$ kept the late lead, and the chain of local networks (M11) is dropped. Open.
   6. Order the stream in time (fact 5); SOAP as a baseline; ten seeds and the nine equations of I17.
+  7. **Time the cap**: `rfilter64c20g25` against self-scaled Broyden with the same network, 180 s, 3 seeds, all five equations. By steps it is the first method below Broyden late on heat.
+  8. **Harder equations.** Every method here fails on the same cases: a thin moving front or pulse. Next: the Nagumo front, the FitzHugh–Nagumo pulse and the Hodgkin–Huxley cable equation, each against a method-of-lines reference (experiment D11).
 
-Still open in stage 2b: items 3, 4 and 7 of the first list, and SOAP. Stage 3 (M2, M7) and the engine work of stage 4 follow as planned.
+Still open in stage 2b: items 3, 4 and 7 of the first list, and SOAP. Of stage 3, M2 is measured (kept as a check) and M7 is open. Stage 4 has begun: Levenberg–Marquardt, the filter and the built-in data are in the package (`pinnrl.training.least_squares`, `conditions="built_in"`), on autograd.
