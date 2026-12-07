@@ -2,6 +2,16 @@
 
 Conditioning and identifiability diagnostics for identified parameters (`pinnrl.analysis`). Two questions are kept apart: how well the data determine the parameters (sensitivities, Fisher information, the Cramér–Rao bound; exact from a closed form or from the trained surrogate by the implicit-function theorem) and how well-conditioned training is (loss-Hessian and tangent-kernel spectra).
 
+## The error of the solution
+
+`error_map` measures the error of a trained network without the exact solution: a coarse finite-difference solve of the equation linearized about the network ([Training](../training.md#measuring-the-error-without-the-exact-solution)).
+
+::: analysis.error_map.error_map
+
+::: analysis.error_map.ErrorMap
+
+## Identified parameters
+
 ::: analysis.sensitivity.exact_sensitivities
 
 ::: analysis.sensitivity.fisher_information

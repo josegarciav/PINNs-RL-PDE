@@ -380,6 +380,38 @@ pde, model, config = load_run("runs/20261023_120000_Burgers Equation_fourier_no_
 print(pde.validate(model)["l2_error"])
 ```
 
+## Measuring the error without the exact solution
+
+A small residual does not say how large the error is. `error_map` measures the error itself, by a coarse classical solve:
+
+$$
+e = u_\theta - u, \qquad \mathcal{L}\, e = r, \qquad \mathcal{L} = \sum_a c_a(x, t)\, \partial^a, \quad c_a = \frac{\partial f}{\partial(\partial^a u)}\bigg|_{u_\theta}
+$$
+
+- **$e$**: the error of the network $u_\theta$ against the unknown solution $u$.
+- **$r$**: the residual of $u_\theta$ in the equation $f = 0$, exact by automatic differentiation.
+- **$\mathcal{L}$**: the equation linearized about $u_\theta$. Its coefficients $c_a$ are the derivatives of the formula $f$ with respect to each derivative of $u$ it uses, taken at the network. No code per equation.
+- **The data of $e$**: $u_\theta$ minus the given values on the initial line and the sides. On periodic sides, the network's own jump from one end to the other.
+- **The solve**: second-order finite differences on $n \times n$ cells, the trapezoid rule in time, one sparse system. It is linear even when the equation is not.
+- **The check**: the same solve on $n/2$ cells. `spread` is the difference of the two over the size of the error; the map is `trusted` under 0.5.
+
+```python
+from pinnrl.analysis import error_map
+
+trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", **points)
+trainer.train_steps(num_steps=15, resample_every=5)
+measured = error_map(pde, trainer.model, n=64)
+print(f"measured {measured.relative_error:.1e}, spread {measured.spread:.2f}, trusted {measured.trusted}")
+print(f"true     {pde.validate(trainer.model)['l2_error']:.1e}")   # the heat problem has an exact solution
+```
+
+1. `measured.error` is the map on the nodes, one array per field (time first); `measured.corrected` is the network with it taken off.
+2. Measured against the true error on problems that have an exact solution (3 × 32 networks at several stages of training): within 1 % on heat, with the data in the loss or built in, on a pair of coupled reaction–diffusion equations and on advection–diffusion with periodic sides, at $n = 64$; within 6 % on a travelling Burgers front at $n = 128$. At $n = 64$ the front is not resolved, and `trusted` is `False`.
+3. It takes about 2 s at $n = 64$ and 6 to 9 s at $n = 128$ on one core, both grids included.
+4. For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large.
+5. It covers problems in one space dimension and time, of first order in time and up to second order in space, any number of fields, with an initial condition and, per field, Dirichlet values on both sides or periodic sides. Others raise `NotImplementedError`.
+6. The defect equation solved by finite differences after training is in Krasowski et al., *Building Trust in PINNs: Error Estimation through Finite Difference Methods* (2026, [arXiv:2603.15526](https://arxiv.org/abs/2603.15526)), for linear equations with the data built in. Here the equation is linearized about the network, so nonlinear equations and systems are covered, the data's misfit enters as data, and a second grid checks the result.
+
 ## Choosing settings
 
 1. Start with `feedforward` or `fourier`, Adam at 1e-3, and uniform sampling.

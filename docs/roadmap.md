@@ -110,6 +110,10 @@ $$
 - **Measured**: after 100 steps (3 × 32, seed 0) the error is 10 to 250 times lower on seven linear problems of the catalog, heat 5.1e-06 → 3.9e-08 and 7.9e-11 with the data built in (R3); 6.5 times lower on a travelling Burgers wave after 60 warm steps; level on KdV. A step costs 1.2 to 1.6 times a plain one. The table is in [Training](training.md#options-and-defaults).
 - **Not yet**: the solve in compiled code; the same for the filter; basis growth; the linear problems in two space dimensions timed against a classical solver.
 
+**A check that needs no exact solution** ([Training](training.md#measuring-the-error-without-the-exact-solution)): `pinnrl.analysis.error_map` solves $\mathcal{L}\,e = r$ for the error on a coarse grid, $\mathcal{L}$ the equation linearized about the network. It came out of D10's move M2, which failed as an optimizer step and held as a measurement.
+
+- **Not yet**: more space dimensions, second order in time, third and fourth order in space (KdV, the beam), Neumann sides and inlets; the same check in the dashboard and at the end of `pinnrl-train`.
+
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.
 
 ### R6. A network designed for the loop
