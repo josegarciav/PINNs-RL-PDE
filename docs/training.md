@@ -118,8 +118,8 @@ small = {"hidden_dims": [32, 32, 32], "layer_norm": False}
 points = dict(batch_size=2000, num_collocation_points=2000,
               num_boundary_points=500, num_initial_points=500)
 trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", **points)
-trainer.train_steps(num_steps=100, resample_every=5)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 8e-06
+trainer.train_steps(num_steps=30, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 2e-04
 ```
 
 1. It works for any equation of the package, with no code per equation (`pinnrl.training.least_squares.Linearization` gives $r$ and $J$ for your own optimizer).
@@ -148,7 +148,7 @@ $$
 solved = {"last_layer": "solved", "warm_steps": 0}
 trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", lm=solved, **points)
 trainer.train_steps(num_steps=25, resample_every=5)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 7e-07
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 3e-07
 ```
 
 Relative $L^2$ error after 100 steps, the last layer trained or solved (network 3 × 32, 2,000 equation points, the default boundary and initial points, seed 0):
@@ -190,7 +190,7 @@ trainer = pde.build_trainer(
     "feedforward", model=small, optimizer="filter",
     batch_size=48, num_collocation_points=48, num_boundary_points=4, num_initial_points=8,
 )
-trainer.train_steps(num_steps=3000)
+trainer.train_steps(num_steps=1000)
 print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 3e-08
 ```
 
@@ -277,7 +277,7 @@ trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", lm=solve
                             conditions="built_in", **points)
 print(trainer.model.built_in)    # {'initial': True, 'sides': [(True, True)]}: what holds exactly, per field
 trainer.train_steps(num_steps=25, resample_every=5)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 3e-09
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 1e-09
 ```
 
 ```bash
