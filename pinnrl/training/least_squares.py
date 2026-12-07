@@ -806,6 +806,21 @@ class KalmanFilter(torch.optim.Optimizer):
       step, as a larger damping gives Levenberg-Marquardt). If every try fails the batch is
       skipped and ``P`` starts again from the prior.
 
+    The filter carries a square root ``S`` of the covariance, ``P = S S^T`` (:attr:`root`),
+    and takes the same step through it:
+
+        J S = U diag(sigma) V^T,    theta <- theta - S V diag(sigma / (sigma^2 + 1)) U^T r
+        S <- S (I + V diag(d) V^T) / sqrt(f),    d = (1 + sigma^2)^(-1/2) - 1
+
+    - ``(I + V diag(d) V^T)^2 = (I + S^T J^T J S)^{-1}``, so ``S S^T`` is the ``P`` above.
+    - ``S`` spans the square root of ``P``'s range, so variances may differ by ``1e32``
+      before double precision loses the small ones (``1e16`` for ``P`` itself), and
+      ``S S^T`` cannot lose positivity. This is what allows a ``cap`` above ``1e12``.
+    - The cap is the filter's late floor. A direction the rows measure with information
+      ``lambda`` per batch is corrected at the rate ``min(1 - f, cap * lambda)``: under a
+      low cap the weakly measured directions stay as they are. With ``cap = 1e20`` in
+      place of ``1e12`` heat with the data built in ends at 1e-12 in place of 6e-10.
+
     Rows are weighted by their term's loss weight alone (:meth:`Linearized.per_row`). The
     boundary and initial points are drawn again at every step. ``step(x, t)`` takes the
     collocation points and returns the loss terms before the step.
@@ -826,7 +841,7 @@ class KalmanFilter(torch.optim.Optimizer):
         prior: float = 1.0,
         memory: float = 25.0,
         shortest: float = 20.0,
-        cap: float = 1e12,
+        cap: float = 1e20,
     ):
         if prior <= 0 or memory <= 0 or shortest <= 1 or cap <= 0:
             raise ValueError("prior, memory and cap must be positive, and shortest above 1.")
@@ -839,14 +854,20 @@ class KalmanFilter(torch.optim.Optimizer):
             )
         super().__init__(self.linearization.parameters, {"lr": 1.0})
         self.prior, self.memory, self.shortest, self.cap = prior, memory, shortest, cap
-        self.covariance = prior * torch.eye(size, dtype=torch.float64)
+        #: ``S`` with ``P = S S^T``.
+        self.root = math.sqrt(prior) * torch.eye(size, dtype=torch.float64)
         self.steps = 0
         self.rejected = 0  # batches skipped since the start
         self.retried = 0  # steps accepted only with a larger noise
 
+    @property
+    def covariance(self) -> torch.Tensor:
+        """The covariance of the weights, ``P = S S^T``."""
+        return self.root @ self.root.T
+
     def step(self, x: torch.Tensor, t: torch.Tensor) -> dict[str, torch.Tensor]:  # type: ignore[override]
         """One update on the rows of ``x, t`` and of fresh boundary and initial points."""
-        lin, P = self.linearization, self.covariance
+        lin, S = self.linearization, self.root
         pde = lin.pde
         pde._points_epoch = self.steps + 1  # fresh boundary and initial points for this step
         getattr(pde, "_fixed_points", {}).clear()
@@ -855,31 +876,32 @@ class KalmanFilter(torch.optim.Optimizer):
         if not bool(torch.isfinite(J).all() and torch.isfinite(r).all()):
             raise FloatingPointError("The residual or its Jacobian is not finite.")
         theta = lin.read().to("cpu", torch.float64)
-        PJt = P @ J.T
-        spread = J @ PJt
-        eye = torch.eye(J.shape[0], dtype=torch.float64)
-        accepted = False
-        for noise in self.NOISES:
-            gain, info = torch.linalg.solve_ex(spread + noise * eye, PJt.T)
-            gain = gain.T
-            lin.write(theta - gain @ r)
-            after = lin.loss(x, t) if int(info) == 0 else float("inf")
-            accepted = math.isfinite(after) and after <= 4.0 * state.loss
-            if accepted:
-                self.retried += int(noise > 1.0)
-                break
+        accepted, noise = False, 1.0
+        try:
+            U, sigma, Vh = torch.linalg.svd(J @ S, full_matrices=False)
+        except torch.linalg.LinAlgError:  # the batch is skipped below
+            sigma = None
+        if sigma is not None and bool(torch.isfinite(sigma).all()):
+            SV, Ur = S @ Vh.T, U.T @ r
+            for noise in self.NOISES:
+                lin.write(theta - SV @ ((sigma / (sigma * sigma + noise)) * Ur))
+                after = lin.loss(x, t)
+                accepted = math.isfinite(after) and after <= 4.0 * state.loss
+                if accepted:
+                    self.retried += int(noise > 1.0)
+                    break
         if accepted:
             forget = 1.0 - 1.0 / max(self.shortest, self.steps / self.memory)
-            P = (P - gain @ PJt.T) / forget
-            P = 0.5 * (P + P.T)
-            shrink = torch.clamp(self.cap * self.prior / P.diagonal().clamp_min(1e-300), max=1.0)
+            shrinkage = (1.0 + sigma * sigma / noise).rsqrt() - 1.0
+            S = (S + SV @ (shrinkage[:, None] * Vh)) / math.sqrt(forget)
+            variance = (S * S).sum(1)
+            shrink = torch.clamp(self.cap * self.prior / variance.clamp_min(1e-300), max=1.0)
             if bool((shrink < 1.0).any()):
-                root = shrink.sqrt()
-                P = root[:, None] * P * root[None, :]
-            self.covariance = P
+                S = shrink.sqrt()[:, None] * S
+            self.root = S
         else:
             lin.write(theta)
-            self.covariance = self.prior * torch.eye(P.shape[0], dtype=torch.float64)
+            self.root = math.sqrt(self.prior) * torch.eye(S.shape[0], dtype=torch.float64)
             self.rejected += 1
         self.steps += 1
         return state.losses

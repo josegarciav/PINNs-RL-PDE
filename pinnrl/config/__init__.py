@@ -133,7 +133,7 @@ class FilterConfig:
     prior: float = 1.0
     memory: float = 25.0
     shortest: float = 20.0
-    cap: float = 1e12
+    cap: float = 1e20
 
 
 @dataclass

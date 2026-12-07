@@ -333,7 +333,7 @@ training:
     prior: 1.0      # the first variance of every weight
     memory: 25.0    # it remembers one batch in 25 of those seen ...
     shortest: 20.0  # ... and at least 20
-    cap: 1.0e+12    # no variance above cap times prior
+    cap: 1.0e+20    # no variance above cap times prior
   precision: "auto"  # "auto" (float64 with lm and filter, else float32) | "float32" | "float64"
 
 # Reinforcement Learning Configuration

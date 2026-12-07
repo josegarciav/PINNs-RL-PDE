@@ -87,7 +87,7 @@ Defaults are the values of the `training` block of the packaged `config.yaml`. T
 | `gradient_clipping` | `--gradient-clipping` | 1.0 | Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of `TrainingConfig` |
 | `lbfgs` | none | `history_size` 50, `max_iter` 20, `line_search_fn` `strong_wolfe`, `tolerance_grad` 1e-7, `tolerance_change` 1e-9 | Passed to `torch.optim.LBFGS` |
 | `lm` | none | `damping` 1e-3, `tries` 8, `last_layer` `trained`, `warm_steps` 60 | Levenberg–Marquardt: the first damping, the dampings tried per step, and the last layer `trained` or `solved` (below) |
-| `filter` | none | `prior` 1, `memory` 25, `shortest` 20, `cap` 1e12 | The Kalman filter: the first variance of a weight, the memory, and the cap on a variance |
+| `filter` | none | `prior` 1, `memory` 25, `shortest` 20, `cap` 1e20 | The Kalman filter: the first variance of a weight, the memory, and the cap on a variance |
 | `precision` | none | `auto` | `float32`, `float64`, or `auto`: float64 with `lm` and `filter`, float32 otherwise |
 
 - L-BFGS runs without gradient clipping, weight decay or adaptive weights.
@@ -182,7 +182,8 @@ $$
 - **$P$**: the covariance of the weights. It is the memory: what every earlier batch said about each direction of the weights, so 64 rows move the weights as thousands would.
 - **$K$**: the gain. Rows along directions that $P$ holds uncertain move the weights most.
 - **$f$**: the forgetting factor, $1 - 1/\max(20, k/25)$ at step $k$. The filter remembers one batch in 25 of those seen, at least 20: short early, while the network is far off, long late.
-- **Cap**: no variance may exceed `cap` times `prior`. Forgetting inflates the directions no row measures, without bound otherwise.
+- **Cap**: no variance may exceed `cap` times `prior`. Forgetting inflates the directions no row measures, without bound otherwise. A direction measured with information $\lambda$ per batch is corrected at the rate $\min(1 - f,\ \text{cap} \cdot \lambda)$, so the cap sets how weak a direction the filter still corrects.
+- **Square root**: the filter carries $S$ with $P = S S^\top$ and takes the same step through it, from $J S = U \Sigma V^\top$: $\theta \leftarrow \theta - S V\, \Sigma (\Sigma^2 + I)^{-1} U^\top r$ and $S \leftarrow S\,(I + V D V^\top)/\sqrt{f}$ with $D = (I + \Sigma^2)^{-1/2} - I$. $S$ holds the square root of $P$'s range, so the variances may span 32 decades in double precision where $P$ itself allows 16.
 - **Refusal**: a step that raises the loss of its own batch more than fourfold is undone and tried again with the rows' noise 4, 16, … 1024 times larger ($I \to nI$ in $K$: a shorter step). If every try fails the batch is skipped and $P$ starts again. `optimizer.retried` and `optimizer.rejected` count both.
 
 ```python
@@ -191,12 +192,14 @@ trainer = pde.build_trainer(
     batch_size=48, num_collocation_points=48, num_boundary_points=4, num_initial_points=8,
 )
 trainer.train_steps(num_steps=1000)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 3e-08
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 2e-08
 ```
 
 1. Keep the batch small: 48 equation rows and 16 on the boundary and the initial line. The boundary and initial points are drawn again at every step.
 2. The requirements are Levenberg–Marquardt's. $P$ has one entry per pair of weights: at most 8,000 weights.
-3. `trainer.optimizer.covariance` is $P$ after training.
+3. `trainer.optimizer.covariance` is $P$ after training and `trainer.optimizer.root` is $S$.
+4. **The cap is the late floor.** After 3,000 steps (3 × 32, seed 0), with `cap` 1e12 and 1e20: heat with the data built in 5.9e-10 and 9.8e-13; heat with the data in the loss 8.7e-09 and 1.0e-09; the KdV soliton 4.2e-04 with both, where the error is far above the floor. The square root is what allows 1e20.
+5. **A thin front needs more than 48 uniform rows.** On `burgers_travelling_wave`, whose front is 2 % of the domain, the filter stays at 0.73 where `lm` on 2,000 points reaches 2e-07. In the prototype the filter fits such a front once it chooses its rows by residual and uncertainty; that choice is not in the package yet.
 
 In the prototype (experiment D10, 180 s on one core, three seeds) the filter ends 12 to 150 times below Levenberg–Marquardt on heat, Burgers and KdV, and is the best method found on Allen–Cahn. Late on heat and KdV a self-scaled Broyden method, which the package does not have, is ahead of it. The packaged filter has not been timed against the prototype yet.
 

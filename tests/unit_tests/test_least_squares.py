@@ -501,6 +501,50 @@ def test_the_kalman_filter_trains_through_the_trainer():
     assert not torch.equal(pde._seeded_points("initial", 5)[0], first[0])
 
 
+@pytest.mark.parametrize("noise", [1.0, 4.0])
+def test_the_filter_takes_the_covariance_step_through_its_square_root(monkeypatch, noise):
+    pde, trainer, x, t = _build("heat", optimizer="filter")
+    optimizer = trainer.optimizer
+    lin = optimizer.linearization
+    optimizer.step(x, t)  # a covariance that is no longer the prior
+    P, theta = optimizer.covariance, lin.read().double()
+    pde._points_epoch = optimizer.steps + 1  # the points the next step draws
+    pde._fixed_points.clear()
+    r, J = lin.linearize(x, t).per_row()
+    K = P @ J.T @ torch.linalg.inv(J @ P @ J.T + noise * torch.eye(J.shape[0], dtype=J.dtype))
+    forget = 1.0 - 1.0 / optimizer.shortest
+    true_loss, calls = lin.loss, []
+
+    def first_try_fails(x, t):  # so the step is taken with four times the noise
+        calls.append(1)
+        return float("inf") if len(calls) == 1 else true_loss(x, t)
+
+    if noise > 1.0:
+        monkeypatch.setattr(lin, "loss", first_try_fails)
+    optimizer.step(x, t)
+    torch.testing.assert_close(lin.read().double(), theta - K @ r, rtol=1e-9, atol=1e-12)
+    torch.testing.assert_close(
+        optimizer.covariance, (P - K @ J @ P) / forget, rtol=1e-9, atol=1e-12
+    )
+    torch.testing.assert_close(optimizer.root @ optimizer.root.T, optimizer.covariance)
+
+
+def test_the_filter_skips_a_batch_whose_factorization_fails(monkeypatch):
+    pde, trainer, x, t = _build("heat", optimizer="filter")
+    optimizer = trainer.optimizer
+    optimizer.step(x, t)
+    before = optimizer.linearization.read()
+
+    def fails(*args, **kwargs):
+        raise torch.linalg.LinAlgError("no convergence")
+
+    monkeypatch.setattr(torch.linalg, "svd", fails)
+    optimizer.step(x, t)
+    torch.testing.assert_close(optimizer.linearization.read(), before)
+    assert optimizer.rejected == 1
+    torch.testing.assert_close(optimizer.root, torch.eye(before.numel(), dtype=torch.float64))
+
+
 def test_the_filter_refuses_a_step_that_raises_the_loss(monkeypatch):
     pde, trainer, x, t = _build("heat", optimizer="filter")
     optimizer = trainer.optimizer
@@ -577,7 +621,7 @@ def test_the_configuration_checks_the_new_options():
     with pytest.raises(ValueError, match="'lm'"):
         TrainingConfig.from_dict({**base, "optimizer": "newton"})
     config = TrainingConfig.from_dict({**base, "optimizer": "filter", "filter": {"memory": "50"}})
-    assert config.filter.memory == 50.0 and config.filter.cap == 1e12
+    assert config.filter.memory == 50.0 and config.filter.cap == 1e20
 
 
 def test_layer_norm_is_the_same_inside_a_function_transform():
