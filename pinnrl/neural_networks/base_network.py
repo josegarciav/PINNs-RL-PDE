@@ -35,6 +35,9 @@ class ExactLayerNorm(nn.LayerNorm):
             return y
         if self.bias is None:
             return y * self.weight
+        if torch._C._functorch.maybe_current_level() is not None:
+            # Inside torch.func (jvp, vmap, grad) addcmul is taken apart in Python, slowly.
+            return self.bias + self.weight * y
         return torch.addcmul(self.bias, self.weight, y)  # as fast as the built-in under autograd
 
 

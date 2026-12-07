@@ -504,7 +504,10 @@ class PDEBase:
         """
         key = (kind, n)
         if key not in self._fixed_points:
-            gen = torch.Generator().manual_seed(0 if kind == "initial" else 1)
+            # ``_points_epoch``: an optimizer over a stream of rows (the Kalman filter) raises
+            # it at every step for fresh points; it is 0, and the points fixed, otherwise.
+            epoch = int(getattr(self, "_points_epoch", 0))
+            gen = torch.Generator().manual_seed((0 if kind == "initial" else 1) + 2 * epoch)
             lo = torch.tensor([float(b[0]) for b in self.domain])
             hi = torch.tensor([float(b[1]) for b in self.domain])
             x = lo + (hi - lo) * torch.rand(n, self.dimension, generator=gen)

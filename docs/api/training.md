@@ -10,6 +10,20 @@
 
 ::: training.adaptive_weights.AdaptiveLossWeights
 
+## The loss as a sum of squares
+
+The rows of a problem's loss and their Jacobian, for any equation, and the optimizers built on them (`optimizer: "lm"` and `"filter"`; see [Training](../training.md)).
+
+::: training.least_squares.Linearization
+
+::: training.least_squares.Linearized
+
+::: training.least_squares.LevenbergMarquardt
+
+::: training.least_squares.KalmanFilter
+
+::: training.least_squares.default_dtype
+
 ::: training.train.build_model
 
 ::: training.train.load_run

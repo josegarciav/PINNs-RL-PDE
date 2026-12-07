@@ -94,6 +94,37 @@ def _lbfgs_value(key: str, value: Any) -> Any:
 
 
 @dataclass
+class LMConfig:
+    """Levenberg-Marquardt settings (``optimizer: lm``).
+
+    Attributes:
+        damping: The first damping ``lambda`` of ``(J^T J + lambda I) delta = -J^T r``;
+            adapted at every step after that.
+        tries: Dampings tried on one linearization before the step is given up.
+    """
+
+    damping: float = 1e-3
+    tries: int = 8
+
+
+@dataclass
+class FilterConfig:
+    """Kalman-filter settings (``optimizer: filter``).
+
+    Attributes:
+        prior: The first variance of every weight.
+        memory: The filter remembers one batch in ``memory`` of those seen.
+        shortest: The least number of batches it remembers.
+        cap: No variance may exceed ``cap`` times ``prior``.
+    """
+
+    prior: float = 1.0
+    memory: float = 25.0
+    shortest: float = 20.0
+    cap: float = 1e12
+
+
+@dataclass
 class AdaptiveWeightsConfig:
     """Configuration for adaptive loss weighting.
 
@@ -139,10 +170,17 @@ class TrainingConfig:
         adaptive_weights: Adaptive loss weighting configuration.
         loss_weights: Static weights for ``residual``, ``boundary``, ``initial``
             and ``data``.
-        optimizer: ``"adam"``, ``"lbfgs"`` or ``"adam_lbfgs"``.
+        optimizer: ``"adam"``, ``"lbfgs"``, ``"adam_lbfgs"``, ``"lm"``
+            (Levenberg-Marquardt on the rows of the loss) or ``"filter"`` (a Kalman
+            filter over a stream of fresh rows). The last two need
+            ``loss_function: mse`` and fixed loss weights.
         adam_lbfgs_switch_ratio: Fraction of ``num_epochs`` run with Adam before
             ``adam_lbfgs`` switches to L-BFGS.
         lbfgs: L-BFGS settings.
+        lm: Levenberg-Marquardt settings.
+        filter: Kalman-filter settings.
+        precision: ``"float32"``, ``"float64"`` or ``"auto"`` (float64 with ``lm`` and
+            ``filter``, whose accuracy single precision would cap; float32 otherwise).
         mode: ``"forward"``, ``"inverse"``, ``"data_only"`` or ``"data_augmented"``.
         loss_function: Reduction of each loss term (``"mse"``, ``"mae"`` or ``"huber"``).
         huber_delta: Delta of the Huber loss.
@@ -162,9 +200,12 @@ class TrainingConfig:
     collocation_distribution: str = "uniform"
     adaptive_weights: AdaptiveWeightsConfig | None = None
     loss_weights: dict[str, float] | None = None
-    optimizer: str = "adam"  # "adam" | "lbfgs" | "adam_lbfgs"
+    optimizer: str = "adam"  # "adam" | "lbfgs" | "adam_lbfgs" | "lm"
     adam_lbfgs_switch_ratio: float = 0.7
     lbfgs: LBFGSConfig | None = None
+    lm: LMConfig | None = None
+    filter: FilterConfig | None = None
+    precision: str = "auto"  # "auto" | "float32" | "float64"
     mode: str = "forward"  # "forward" | "inverse" | "data_only" | "data_augmented"
     loss_function: str = "mse"  # "mse" | "mae" | "huber"
     huber_delta: float = 1.0
@@ -179,10 +220,18 @@ class TrainingConfig:
             self.adaptive_weights = AdaptiveWeightsConfig()
         if self.lbfgs is None:
             self.lbfgs = LBFGSConfig()
-        if self.optimizer not in ("adam", "lbfgs", "adam_lbfgs"):
+        if self.lm is None:
+            self.lm = LMConfig()
+        if self.filter is None:
+            self.filter = FilterConfig()
+        if self.optimizer not in ("adam", "lbfgs", "adam_lbfgs", "lm", "filter"):
             raise ValueError(
                 f"Invalid optimizer '{self.optimizer}'. "
-                "Choose from 'adam', 'lbfgs', or 'adam_lbfgs'."
+                "Choose from 'adam', 'lbfgs', 'adam_lbfgs', 'lm', or 'filter'."
+            )
+        if self.precision not in ("auto", "float32", "float64"):
+            raise ValueError(
+                f"Invalid precision '{self.precision}'. Choose 'auto', 'float32', or 'float64'."
             )
         if self.mode not in ("forward", "inverse", "data_only", "data_augmented"):
             raise ValueError(
@@ -229,6 +278,8 @@ class TrainingConfig:
         reduce_lr = cfg.get("reduce_lr_params", {})
         adaptive = cfg.get("adaptive_weights", {})
         lbfgs = cfg.get("lbfgs", {})
+        lm = cfg.get("lm", {})
+        kalman = cfg.get("filter", {})
 
         loss_weights = cfg.get("loss_weights")
         if loss_weights is not None and "pde" in loss_weights:
@@ -272,6 +323,11 @@ class TrainingConfig:
             lbfgs=LBFGSConfig(
                 **{k: _lbfgs_value(k, v) for k, v in lbfgs.items() if k in _LBFGS_FIELDS}
             ),
+            lm=LMConfig(damping=float(lm.get("damping", 1e-3)), tries=int(lm.get("tries", 8))),
+            filter=FilterConfig(
+                **{k: float(kalman[k]) for k in FilterConfig.__dataclass_fields__ if k in kalman}
+            ),
+            precision=cfg.get("precision", "auto"),
             mode=cfg.get("mode", "forward"),
             loss_function=cfg.get("loss_function", "mse"),
             huber_delta=float(cfg.get("huber_delta", 1.0)),

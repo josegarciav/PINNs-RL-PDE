@@ -626,6 +626,14 @@ app.layout = html.Div(
                                                                                     "label": "Adam → L-BFGS (two-phase)",
                                                                                     "value": "adam_lbfgs",
                                                                                 },
+                                                                                {
+                                                                                    "label": "Levenberg–Marquardt (small networks)",
+                                                                                    "value": "lm",
+                                                                                },
+                                                                                {
+                                                                                    "label": "Kalman filter (small networks, small batches)",
+                                                                                    "value": "filter",
+                                                                                },
                                                                             ],
                                                                             value=_TRAINING_DEFAULTS.get(
                                                                                 "optimizer", "adam"

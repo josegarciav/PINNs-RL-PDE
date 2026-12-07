@@ -38,7 +38,7 @@ Unset options come from the packaged `config.yaml`: its `training` block, the ch
 | Problem | `--pde` (key or display name) or `--pde-file` (your own equation as YAML, see [Custom equations](custom_equations.md)), `--arch` (`feedforward`, `resnet`, `fourier`, `siren`, `fno`, `attention`, `autoencoder`), `--config`, `--device` (`cpu`, `mps`, `cuda`; falls back to CPU) |
 | Budget | `--epochs`, `--batch-size`, `--collocation-points`, `--boundary-points`, `--initial-points`, `--lr` |
 | Sampling | `--collocation-distribution` (`uniform`, `stratified`, `residual_based`); `--rl` for the experimental bandit sampler (1-D) |
-| Optimizer | `--optimizer` (`adam`, `lbfgs`, `adam_lbfgs`), `--lr-scheduler` (`cosine`, `reduce_lr`), `--weight-decay`, `--gradient-clipping`, `--early-stopping` (`on`, `off`) |
+| Optimizer | `--optimizer` (`adam`, `lbfgs`, `adam_lbfgs`, `lm`, `filter`), `--lr-scheduler` (`cosine`, `reduce_lr`), `--weight-decay`, `--gradient-clipping`, `--early-stopping` (`on`, `off`) |
 | Loss | `--adaptive-weights` (`off`, `lrw`, `rbw`), `--loss-function` (`mse`, `mae`, `huber`), `--huber-delta` |
 | Mode | `--mode` (`forward`, `inverse`, `data_only`, `data_augmented`) |
 | Engine | `--derivatives` (`auto`, `autograd`; `native` is an old alias of `auto`), `--normalize` |
@@ -80,16 +80,73 @@ Defaults are the values of the `training` block of the packaged `config.yaml`. T
 
 | Key | Flag | Default | Meaning |
 |---|---|---|---|
-| `optimizer` | `--optimizer` | `adam` | `adam`, `lbfgs`, or `adam_lbfgs` (Adam first, then L-BFGS) |
+| `optimizer` | `--optimizer` | `adam` | `adam`, `lbfgs`, `adam_lbfgs` (Adam first, then L-BFGS), `lm` (Levenberg–Marquardt) or `filter` (a Kalman filter), both below |
 | `adam_lbfgs_switch_ratio` | none | 0.7 | Fraction of the epochs spent in the Adam phase |
 | `optimizer_config.learning_rate` | `--lr` | 0.005 | Learning rate |
 | `optimizer_config.weight_decay` | `--weight-decay` | 0.0005 | L2 penalty on the network weights (Adam only) |
 | `gradient_clipping` | `--gradient-clipping` | 1.0 | Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of `TrainingConfig` |
 | `lbfgs` | none | `history_size` 50, `max_iter` 20, `line_search_fn` `strong_wolfe`, `tolerance_grad` 1e-7, `tolerance_change` 1e-9 | Passed to `torch.optim.LBFGS` |
+| `lm` | none | `damping` 1e-3, `tries` 8 | Levenberg–Marquardt: the first damping, and the dampings tried per step |
+| `filter` | none | `prior` 1, `memory` 25, `shortest` 20, `cap` 1e12 | The Kalman filter: the first variance of a weight, the memory, and the cap on a variance |
+| `precision` | none | `auto` | `float32`, `float64`, or `auto`: float64 with `lm` and `filter`, float32 otherwise |
 
 - L-BFGS runs without gradient clipping, weight decay or adaptive weights.
 - Parameters of the equation that are being identified never receive weight decay.
 - **L-BFGS safeguard**: a step whose loss is not finite, or more than 10 times the loss before it, is rolled back and the L-BFGS rate is halved. After 3 such steps in a row the trainer returns to Adam.
+
+**Levenberg–Marquardt** (`optimizer: lm`)
+
+Adam and L-BFGS see the loss as one number. The loss is a sum of squares, and this optimizer uses each of them:
+
+$$
+L(\theta) = \lVert r(\theta) \rVert^2, \qquad (J^\top J + \lambda I)\,\delta = -J^\top r, \qquad \theta \leftarrow \theta + \delta
+$$
+
+- **$r$**: one row per point. The equation's residual at each collocation point and the misfit at each boundary, initial and data point, scaled so the squares sum to the trainer's loss.
+- **$J$**: the Jacobian $\partial r / \partial \theta$, how each row moves with each weight. It covers the network's weights and the equation's own trainable parameters.
+- **$\lambda$**: the damping. Large, the step is a short gradient step. Small, it is the Gauss–Newton step, which solves the linearized problem exactly.
+- **Gain ratio**: the decrease of the loss divided by the decrease the linear model promised. A step that raises the loss is undone and tried with a larger $\lambda$; after an accepted step $\lambda$ shrinks.
+
+```python
+trainer = pde.build_trainer("feedforward", optimizer="lm", batch_size=2000, num_collocation_points=2000)
+trainer.train_steps(num_steps=200, resample_every=5)
+```
+
+1. It works for any equation of the package, with no code per equation (`pinnrl.training.least_squares.Linearization` gives $r$ and $J$ for your own optimizer).
+2. It needs `loss_function: mse` and fixed loss weights (no adaptive weighting), each row at one point, and derivatives up to order 4.
+3. It runs in float64 by default (`precision: auto`). In float32 the error stops near 1e-4.
+4. A step costs the square of the number of weights, or of rows if fewer. Use networks of a few thousand weights: 3 × 32, not 6 × 256.
+5. There is no learning rate and no schedule. Keep each batch for a few steps (`resample_every`).
+
+The same algorithm as a prototype in plain PyTorch ([experiment D10](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D10_least_squares_optimizer)) reaches, on one core in 60 s, errors 120 times (heat) and 220 times (KdV) below Adam then L-BFGS, and 3 times below on Burgers, where the front sets the error. The packaged optimizer takes the same steps; it has not been timed against the prototype yet.
+
+**Kalman filter** (`optimizer: filter`)
+
+The same rows, taken as a stream. Each step draws a small batch of fresh rows, never seen again, and updates the weights and their covariance:
+
+$$
+K = P J^\top (J P J^\top + I)^{-1}, \qquad \theta \leftarrow \theta - K r, \qquad P \leftarrow \frac{P - K J P}{f}
+$$
+
+- **$P$**: the covariance of the weights. It is the memory: what every earlier batch said about each direction of the weights, so 64 rows move the weights as thousands would.
+- **$K$**: the gain. Rows along directions that $P$ holds uncertain move the weights most.
+- **$f$**: the forgetting factor, $1 - 1/\max(20, k/25)$ at step $k$. The filter remembers one batch in 25 of those seen, at least 20: short early, while the network is far off, long late.
+- **Cap**: no variance may exceed `cap` times `prior`. Forgetting inflates the directions no row measures, without bound otherwise.
+- **Refusal**: a step that raises the loss of its own batch more than fourfold is undone and tried again with the rows' noise 4, 16, … 1024 times larger ($I \to nI$ in $K$: a shorter step). If every try fails the batch is skipped and $P$ starts again. `optimizer.retried` and `optimizer.rejected` count both.
+
+```python
+trainer = pde.build_trainer(
+    "feedforward", optimizer="filter",
+    batch_size=48, num_collocation_points=48, num_boundary_points=4, num_initial_points=8,
+)
+trainer.train_steps(num_steps=3000)
+```
+
+1. Keep the batch small: 48 equation rows and 16 on the boundary and the initial line. The boundary and initial points are drawn again at every step.
+2. The requirements are Levenberg–Marquardt's. $P$ has one entry per pair of weights: at most 8,000 weights.
+3. `trainer.optimizer.covariance` is $P$ after training.
+
+In the prototype (experiment D10, 180 s on one core, three seeds) the filter ends 12 to 150 times below Levenberg–Marquardt on heat, Burgers and KdV, and is the best method found on Allen–Cahn. Late on heat and KdV a self-scaled Broyden method, which the package does not have, is ahead of it. The packaged filter has not been timed against the prototype yet.
 
 **Learning-rate schedule**
 
@@ -236,5 +293,6 @@ print(pde.validate(model)["l2_error"])
 3. Watch each loss term, not only the total. Badly scaled terms are the most common silent failure: the boundary or initial loss stalls while the residual drops.
 4. If that happens, try `--adaptive-weights lrw`, or raise `loss_weights.boundary` and `loss_weights.initial`.
 5. On smooth problems, try `adam_lbfgs`. It usually improves the last digit. It rarely rescues a run that Adam got wrong.
+   For a small network and an error below 1e-5, use `lm` or `filter`: they reach in a minute what Adam then L-BFGS do not reach at all.
 6. On problems with sharp features, compare `residual_based` against `uniform` at the same budget (see [Benchmarks](benchmarks.md)). Do not assume it helps.
 7. For an inverse run, set `weight_decay=0` and `gradient_clipping=0` first (see [Inverse problems](inverse_problems.md#regularisation-defaults-for-inverse-runs)).

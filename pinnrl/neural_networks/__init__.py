@@ -188,6 +188,12 @@ class PINNModel(BaseNetwork):
             got = self.jets(x)  # the compiled kernel, for points nothing is differentiated at
             if got is not None:
                 return got[0]
+        if (
+            isinstance(x, torch.Tensor)
+            and x.dtype != self._out_scale.dtype
+            and x.is_floating_point()
+        ):
+            x = x.to(self._out_scale.dtype)  # the network's precision, whatever the points' is
         if not self.scaled:
             return self.model(x)
         if self._in_lo is not None:

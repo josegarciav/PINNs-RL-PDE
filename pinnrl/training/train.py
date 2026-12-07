@@ -509,7 +509,7 @@ def main():
     )
     parser.add_argument(
         "--optimizer",
-        choices=["adam", "lbfgs", "adam_lbfgs"],
+        choices=["adam", "lbfgs", "adam_lbfgs", "lm", "filter"],
         default=None,
         help="Optimizer to use",
     )

@@ -1,5 +1,6 @@
 """``PDETrainer``: the single training loop (epoch-based ``train`` and step-based ``train_steps``)."""
 
+import functools
 import json
 import logging
 import math
@@ -95,6 +96,25 @@ def save_training_metrics(
     return history_file
 
 
+def _in_precision(method):
+    """Run a trainer method with float64 as PyTorch's default type when the trainer is float64.
+
+    The problem draws its points, and builds its constants, in the default type.
+    """
+
+    @functools.wraps(method)
+    def wrapped(self, *args, **kwargs):
+        previous = torch.get_default_dtype()
+        if getattr(self, "_dtype", None) is not torch.float64 or previous == torch.float64:
+            return method(self, *args, **kwargs)
+        from pinnrl.training.least_squares import default_dtype
+
+        with default_dtype(torch.float64):
+            return method(self, *args, **kwargs)
+
+    return wrapped
+
+
 def _as_float(value):
     return value.item() if isinstance(value, torch.Tensor) else value
 
@@ -136,6 +156,7 @@ class PDETrainer:
 
         # Setup logging up-front so optimizer init can warn through self.logger.
         self._setup_logging()
+        self._set_precision()
 
         # Setup optimizer
         self._num_epochs = config.training.num_epochs
@@ -214,6 +235,7 @@ class PDETrainer:
                 self.logger.setLevel(logging.INFO)
             self.logger.info(f"Experiment logs will be saved to {log_file}")
 
+    @_in_precision
     def _compute_validation_loss(self, num_points: int = 1000) -> dict[str, float]:
         """Compute the loss on freshly drawn uniform collocation points.
 
@@ -382,6 +404,29 @@ class PDETrainer:
         finally:
             self.model.train()
 
+    def _set_precision(self) -> None:
+        """Put the network in ``training.precision`` (``auto``: float64 with ``lm``, ``filter``).
+
+        In float64 the trainer's loops run with float64 as PyTorch's default type, so the
+        problem draws its points in it; the fixed boundary and initial points are redrawn.
+        """
+        training = self.config.training
+        precision = getattr(training, "precision", "auto")
+        squares = getattr(training, "optimizer", "adam") in ("lm", "filter")
+        if precision == "auto":
+            precision = "float64" if squares and self.device.type != "mps" else "float32"
+            if squares and precision == "float32":
+                self.logger.warning(
+                    "MPS has no float64: the least-squares optimizers run in float32 there, "
+                    "which caps their accuracy. Use device 'cpu' for float64."
+                )
+        self._dtype = torch.float64 if precision == "float64" else torch.float32
+        if self._dtype is torch.float64:
+            from pinnrl.training.least_squares import to_double
+
+            self.model.double()
+            to_double(self.pde)
+
     def _collect_optimizable_params(self):
         """Combine model weights with any trainable PDE parameters (inverse mode).
 
@@ -474,7 +519,29 @@ class PDETrainer:
         optimizer_type = getattr(self.config.training, "optimizer", "adam")
         params = self._collect_optimizable_params()
 
-        if optimizer_type == "lbfgs":
+        self._is_squares = optimizer_type in ("lm", "filter")  # optimizers that take the points
+        if optimizer_type == "lm":
+            from pinnrl.training.least_squares import LevenbergMarquardt
+
+            cfg = self.config.training.lm
+            self.optimizer = LevenbergMarquardt(
+                self.pde, self.model, damping=cfg.damping, tries=cfg.tries
+            )
+            self._is_lbfgs = False
+        elif optimizer_type == "filter":
+            from pinnrl.training.least_squares import KalmanFilter
+
+            cfg = self.config.training.filter
+            self.optimizer = KalmanFilter(
+                self.pde,
+                self.model,
+                prior=cfg.prior,
+                memory=cfg.memory,
+                shortest=cfg.shortest,
+                cap=cfg.cap,
+            )
+            self._is_lbfgs = False
+        elif optimizer_type == "lbfgs":
             self.optimizer = self._build_lbfgs(params)
             self._is_lbfgs = True
         else:
@@ -499,7 +566,10 @@ class PDETrainer:
             self._switch_epoch: int | None = max(1, int(num_epochs * ratio))
         else:
             self._switch_epoch = None
-        self.scheduler = self._build_scheduler(force_reduce_lr=self._is_lbfgs)
+        # The least-squares optimizers set their own step: no learning rate, so no schedule.
+        self.scheduler = (
+            None if self._is_squares else self._build_scheduler(force_reduce_lr=self._is_lbfgs)
+        )
 
     def _switch_to_lbfgs(self):
         """Hot-swap the optimizer to L-BFGS for the second phase of adam_lbfgs."""
@@ -650,6 +720,8 @@ class PDETrainer:
         """
         if getattr(self, "_is_lbfgs", False):
             return self._lbfgs_step(x_batch, t_batch)
+        if getattr(self, "_is_squares", False):
+            return self.optimizer.step(x_batch, t_batch)
         self.optimizer.zero_grad()
         losses = self.pde.compute_loss(self.model, x_batch, t_batch)
         if self.use_adaptive_weights:
@@ -706,6 +778,7 @@ class PDETrainer:
             steps += int(result["steps"])
         return {"steps": steps, "train_time_s": train_time, "loss": loss_curve, "windows": windows}
 
+    @_in_precision
     def train_steps(
         self,
         num_steps: int | None = None,
@@ -778,6 +851,7 @@ class PDETrainer:
                     self.model.train()
         return {"steps": step, "train_time_s": clock, "loss": loss_curve}
 
+    @_in_precision
     def train(
         self,
         num_epochs: int | None = None,
