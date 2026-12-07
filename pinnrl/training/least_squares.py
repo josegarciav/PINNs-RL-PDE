@@ -371,11 +371,15 @@ class Linearization:
                 self._n_outputs = int(self.model(probe).shape[1])
         return self._n_outputs
 
-    def linearize(self, x: torch.Tensor, t: torch.Tensor) -> Linearized:
+    def linearize(
+        self, x: torch.Tensor, t: torch.Tensor, only: Sequence[str] | None = None
+    ) -> Linearized:
         """``r`` and ``J`` at the current weights, for collocation points ``x, t``.
 
         The boundary, initial and data points are the problem's own, as in
-        ``pde.compute_loss(model, x, t)``.
+        ``pde.compute_loss(model, x, t)``. ``only`` names parameters of the network
+        (as in ``model.named_parameters()``): ``J`` then has their columns alone, in
+        that order, at about the cost of one evaluation of the loss.
         """
         x, t = x.detach().to(self._dtype), t.detach().to(self._dtype)
         if self._linearizations % STRUCTURE_EVERY == 0:
@@ -397,6 +401,8 @@ class Linearization:
         total = losses["total"]
         dtype = self._model_parameters[0].dtype
         weights = self._weights()
+        width = self.size if only is None else sum(weights[name].numel() for name in only)
+        model_width = self._model_size if only is None else width
         residual_parts, jacobian_parts, size_parts = [], [], []
         for error, mean in blocks:
             share = None
@@ -408,7 +414,7 @@ class Linearization:
             n_rows = error.shape[0]
             columns = error.reshape(n_rows, -1)
             block_r = scale * columns.detach().to(dtype)
-            block_J = torch.zeros(n_rows, columns.shape[1], self.size, dtype=dtype)
+            block_J = torch.zeros(n_rows, columns.shape[1], width, dtype=dtype)
             for c in range(columns.shape[1]):
                 targets = [coefficients for _, _, coefficients in calls]
                 sensitivities = torch.autograd.grad(
@@ -422,15 +428,15 @@ class Linearization:
                             "A loss term mixes points of one network evaluation in a row; "
                             "least-squares optimizers need one point per row."
                         )
-                    block_J[:, c, : self._model_size] += self._pull_back(
-                        weights, points.to(dtype), alphas, sensitivity.detach().to(dtype)
+                    block_J[:, c, :model_width] += self._pull_back(
+                        weights, points.to(dtype), alphas, sensitivity.detach().to(dtype), only
                     )
-                if self._pde_parameters:
+                if self._pde_parameters and only is None:
                     block_J[:, c, self._model_size :] = self._direct_columns(columns[:, c]).to(
                         dtype
                     )
             residual_parts.append(block_r.reshape(-1))
-            jacobian_parts.append(scale * block_J.reshape(-1, self.size))
+            jacobian_parts.append(scale * block_J.reshape(-1, width))
             size_parts.append(torch.full((error.numel(),), float(error.numel())))
         detached = {
             k: (v.detach() if isinstance(v, torch.Tensor) else v) for k, v in losses.items()
@@ -443,18 +449,24 @@ class Linearization:
     def _model_size(self) -> int:
         return sum(p.numel() for p in self._model_parameters)
 
-    def _pull_back(self, weights, points, alphas, sensitivity) -> torch.Tensor:
-        """Rows ``sum_a sensitivity[i, :, a] d(d^a u(points[i])) / dweights``: ``(N, P_model)``."""
+    def _pull_back(self, weights, points, alphas, sensitivity, only=None) -> torch.Tensor:
+        """Rows ``sum_a sensitivity[i, :, a] d(d^a u(points[i])) / dweights``: ``(N, P_model)``.
+
+        With ``only``, the columns of those parameters alone; the others are held fixed, so
+        the backward pass stops where they enter.
+        """
+        names = self._names if only is None else list(only)
+        free = {name: weights[name] for name in names}
+        fixed = {name: w for name, w in weights.items() if name not in free}
 
         def combined(w, z, s):
+            every = {**fixed, **w}
             return sum(
-                (s[:, a] * self._stream(alpha)(w, z)).sum() for a, alpha in enumerate(alphas)
+                (s[:, a] * self._stream(alpha)(every, z)).sum() for a, alpha in enumerate(alphas)
             )
 
-        per_point = vmap(grad(combined), in_dims=(None, 0, 0))(weights, points, sensitivity)
-        return torch.cat(
-            [per_point[name].reshape(points.shape[0], -1) for name in self._names], dim=1
-        )
+        per_point = vmap(grad(combined), in_dims=(None, 0, 0))(free, points, sensitivity)
+        return torch.cat([per_point[name].reshape(points.shape[0], -1) for name in names], dim=1)
 
     def _direct_columns(self, column: torch.Tensor) -> torch.Tensor:
         """``d column / d (the problem's own parameters)``, ``(N, P_pde)``, the jet held fixed.
@@ -580,15 +592,41 @@ class LevenbergMarquardt(torch.optim.Optimizer):
     - The system is solved through the smaller of ``J^T J`` (weights) and ``J J^T`` (rows),
       in float64 whatever the network's precision.
 
+    ``last_layer="solved"`` takes the network's last layer out of the step (variable
+    projection). With ``u = c . phi(x; w)`` the rows are linear in ``c`` for a linear
+    equation, so ``c`` is not trained but solved:
+
+        c(w) = argmin_c |r(w, c)|^2,    (Jp^T Jp + lambda I) delta_w = -Jp^T rp,
+        Jp = (I - Q Q^T) J_w,    rp = (I - Q Q^T) r
+
+    - ``c``: the last layer's weights and bias. ``w``: every other weight.
+    - ``Q``: an orthonormal basis of the range of ``J_c``, the last layer's columns. ``Jp``
+      and ``rp`` are what a change of ``w`` does once ``c`` has answered it (Kaufman's
+      approximation).
+    - ``c(w)`` is one least-squares solve where the rows are linear in ``c``, and a second
+      Gauss-Newton sweep on ``c`` alone where they are not.
+    - The first ``warm_steps`` steps train every weight: a last layer solved on random
+      features can settle on a wrong solution of a nonlinear equation.
+
     ``step(x, t)`` takes the collocation points; it returns the loss terms before the step.
     """
 
     #: Above this many weights the Jacobian of 2,000 rows takes over 0.3 GB.
     LARGE = 20_000
 
-    def __init__(self, pde: Any, model: Any, damping: float = 1e-3, tries: int = 8):
+    def __init__(
+        self,
+        pde: Any,
+        model: Any,
+        damping: float = 1e-3,
+        tries: int = 8,
+        last_layer: str = "trained",
+        warm_steps: int = 60,
+    ):
         if damping <= 0:
             raise ValueError("The damping must be positive.")
+        if last_layer not in ("trained", "solved"):
+            raise ValueError(f"last_layer must be 'trained' or 'solved', not {last_layer!r}")
         self.linearization = Linearization(pde, model)
         size = self.linearization.size
         if size > self.LARGE:
@@ -601,23 +639,119 @@ class LevenbergMarquardt(torch.optim.Optimizer):
         super().__init__(self.linearization.parameters, {"lr": 1.0, "damping": float(damping)})
         self.tries = int(tries)
         self.rejected = 0  # steps undone since the start
+        self.steps = 0
+        self.warm_steps = int(warm_steps)
         self._growth = 2.0
+        self._last: tuple[list[str], torch.Tensor, torch.Tensor] | None = None
+        if last_layer == "solved":
+            self._last = self._find_last_layer(model)
 
     @property
     def damping(self) -> float:
         """The current ``lambda``."""
         return float(self.param_groups[0]["damping"])
 
+    @property
+    def last_layer(self) -> str:
+        """``"solved"`` or ``"trained"``."""
+        return "trained" if self._last is None else "solved"
+
+    def _find_last_layer(self, model: Any) -> tuple[list[str], torch.Tensor, torch.Tensor]:
+        """Find the last linear layer; the output must be linear in it.
+
+        Returns its parameters' names, its entries of the weight vector and the others.
+        """
+        lin = self.linearization
+        layers = [m for m in model.modules() if isinstance(m, torch.nn.Linear)]
+        mine = {id(p) for p in layers[-1].parameters()} if layers else set()
+        names = [n for n, p in zip(lin._names, lin._model_parameters, strict=True) if id(p) in mine]
+        if not names:
+            raise ValueError("last_layer='solved' needs a network that ends in a linear layer.")
+        inside, start = [], 0
+        for p in lin.parameters:
+            if id(p) in mine:
+                inside += list(range(start, start + p.numel()))
+            start += p.numel()
+        solved = torch.tensor(inside)
+        rest = torch.ones(lin.size, dtype=torch.bool)
+        rest[solved] = False
+        # u(c + 2 d) - 2 u(c + d) + u(c) = 0 for every d where u is linear in c
+        theta = lin.read()
+        drawn = torch.get_rng_state()  # the check must not move the run's random numbers
+        points = torch.cat(lin.pde.generate_collocation_points(8), dim=1).detach().to(lin._dtype)
+        shift = torch.zeros_like(theta)
+        shift[solved] = torch.randn(len(inside), dtype=theta.dtype)
+        torch.set_rng_state(drawn)
+        values = []
+        with torch.no_grad():
+            for k in range(3):
+                lin.write(theta + k * shift)
+                values.append(model(points).double())
+        lin.write(theta)
+        bend = (values[2] - 2.0 * values[1] + values[0]).abs().max()
+        if float(bend) > 1e-6 * float((values[1] - values[0]).abs().max() + 1e-300):
+            raise ValueError(
+                "last_layer='solved' needs an output that is linear in the last layer's weights."
+            )
+        return names, solved, rest.nonzero()[:, 0]
+
+    def _solve_last(self, theta: torch.Tensor, x: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        """``theta`` with the last layer at its least-squares solution for the other weights."""
+        lin = self.linearization
+        assert self._last is not None
+        names, solved, _ = self._last
+        for _ in range(2):
+            lin.write(theta)
+            state = lin.linearize(x, t, only=names)
+            r = state.residual.to("cpu", torch.float64)
+            J = state.jacobian.to("cpu", torch.float64)
+            if not bool(torch.isfinite(J).all() and torch.isfinite(r).all()):
+                raise FloatingPointError("The residual or its Jacobian is not finite.")
+            change = torch.linalg.lstsq(J, -r[:, None], driver="gelsd").solution[:, 0]
+            cost = float(r @ r)
+            left = r + J @ change
+            promised = cost - float(left @ left)
+            length, new = 1.0, float("inf")
+            for _ in range(6):  # a nonlinear equation may need a shorter step
+                candidate = theta.clone()
+                candidate[solved] += length * change
+                lin.write(candidate)
+                new = lin.loss(x, t)
+                if math.isfinite(new) and new < cost:
+                    break
+                length *= 0.25
+            else:
+                lin.write(theta)
+                return theta
+            theta = candidate
+            if length == 1.0 and abs((cost - new) - promised) <= 1e-6 * max(promised, 1e-300):
+                break  # the rows are linear in the last layer: it is solved
+        return theta
+
     def step(self, x: torch.Tensor, t: torch.Tensor) -> dict[str, torch.Tensor]:  # type: ignore[override]
         """One accepted step, or none if ``tries`` dampings in a row raise the loss."""
         lin, group = self.linearization, self.param_groups[0]
+        self.steps += 1
+        project = self._last is not None and self.steps > self.warm_steps
+        theta = lin.read().to("cpu", torch.float64)
+        if project:
+            theta = self._solve_last(theta, x, t)
+            lin.write(theta)
         state = lin.linearize(x, t)
         r = state.residual.to("cpu", torch.float64)
         J = state.jacobian.to("cpu", torch.float64)
         if not bool(torch.isfinite(J).all() and torch.isfinite(r).all()):
             raise FloatingPointError("The residual or its Jacobian is not finite.")
-        theta = lin.read()
-        cost, gradient = 0.5 * float(r @ r), J.T @ r
+        cost = 0.5 * float(r @ r)
+        moved = None
+        if project:
+            assert self._last is not None
+            _, solved, moved = self._last
+            basis = torch.linalg.qr(J[:, solved]).Q
+            J = J[:, moved]
+            J = J - basis @ (basis.T @ J)
+            r = r - basis @ (basis.T @ r)
+        gradient = J.T @ r
         by_rows = J.shape[0] <= J.shape[1]
         gram = J @ J.T if by_rows else J.T @ J
         eye = torch.eye(gram.shape[0], dtype=gram.dtype)
@@ -632,7 +766,12 @@ class LevenbergMarquardt(torch.optim.Optimizer):
                 delta = -J.T @ torch.cholesky_solve(r[:, None], factor)[:, 0]
             else:
                 delta = -torch.cholesky_solve(gradient[:, None], factor)[:, 0]
-            lin.write(theta.to("cpu", torch.float64) + delta)
+            if moved is None:
+                lin.write(theta + delta)
+            else:
+                candidate = theta.clone()
+                candidate[moved] += delta
+                lin.write(self._solve_last(candidate, x, t))
             new_cost = 0.5 * lin.loss(x, t)
             predicted = 0.5 * float(delta @ (damping * delta - gradient))
             ratio = (cost - new_cost) / max(predicted, 1e-300)

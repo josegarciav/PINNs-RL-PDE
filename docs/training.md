@@ -86,7 +86,7 @@ Defaults are the values of the `training` block of the packaged `config.yaml`. T
 | `optimizer_config.weight_decay` | `--weight-decay` | 0.0005 | L2 penalty on the network weights (Adam only) |
 | `gradient_clipping` | `--gradient-clipping` | 1.0 | Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of `TrainingConfig` |
 | `lbfgs` | none | `history_size` 50, `max_iter` 20, `line_search_fn` `strong_wolfe`, `tolerance_grad` 1e-7, `tolerance_change` 1e-9 | Passed to `torch.optim.LBFGS` |
-| `lm` | none | `damping` 1e-3, `tries` 8 | Levenberg–Marquardt: the first damping, and the dampings tried per step |
+| `lm` | none | `damping` 1e-3, `tries` 8, `last_layer` `trained`, `warm_steps` 60 | Levenberg–Marquardt: the first damping, the dampings tried per step, and the last layer `trained` or `solved` (below) |
 | `filter` | none | `prior` 1, `memory` 25, `shortest` 20, `cap` 1e12 | The Kalman filter: the first variance of a weight, the memory, and the cap on a variance |
 | `precision` | none | `auto` | `float32`, `float64`, or `auto`: float64 with `lm` and `filter`, float32 otherwise |
 
@@ -108,14 +108,18 @@ $$
 - **Gain ratio**: the decrease of the loss divided by the decrease the linear model promised. A step that raises the loss is undone and tried with a larger $\lambda$; after an accepted step $\lambda$ shrinks.
 
 ```python
+import torch
+
 from pinnrl.pdes.catalog import from_catalog
 
+torch.manual_seed(0)
 pde = from_catalog("heat")       # u_t = alpha u_xx, u = 0 on both sides
-small = {"hidden_dims": [32, 32, 32]}
-trainer = pde.build_trainer("feedforward", model=small, optimizer="lm",
-                            batch_size=2000, num_collocation_points=2000)
-trainer.train_steps(num_steps=200, resample_every=5)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 6e-07
+small = {"hidden_dims": [32, 32, 32], "layer_norm": False}
+points = dict(batch_size=2000, num_collocation_points=2000,
+              num_boundary_points=500, num_initial_points=500)
+trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", **points)
+trainer.train_steps(num_steps=100, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 8e-06
 ```
 
 1. It works for any equation of the package, with no code per equation (`pinnrl.training.least_squares.Linearization` gives $r$ and $J$ for your own optimizer).
@@ -125,6 +129,47 @@ print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # a
 5. There is no learning rate and no schedule. Keep each batch for a few steps (`resample_every`).
 
 The same algorithm as a prototype in plain PyTorch ([experiment D10](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D10_least_squares_optimizer)) reaches, on one core in 60 s, errors 120 times (heat) and 220 times (KdV) below Adam then L-BFGS, and 3 times below on Burgers, where the front sets the error. The packaged optimizer takes the same steps; it has not been timed against the prototype yet.
+
+**The last layer solved** (`lm: {last_layer: solved}`)
+
+A network is linear in its last layer, $u_\theta = c^\top \phi(x; w) + c_0$. For a linear equation the rows are then linear in $c$, so $c$ is solved, not trained, and the step moves $w$ alone (variable projection):
+
+$$
+c(w) = \arg\min_c \lVert r(w, c) \rVert^2, \qquad \delta_w = -(\tilde J^\top \tilde J + \lambda I)^{-1} \tilde J^\top \tilde r, \qquad \tilde J = (I - Q Q^\top) J_w, \quad \tilde r = (I - Q Q^\top)\, r
+$$
+
+- **$c$, $c_0$**: the weights and the bias of the last layer. **$w$**: every other weight, and the equation's own trainable parameters.
+- **$\phi$**: the outputs of the last hidden layer. They are the basis; $w$ shapes it.
+- **$Q$**: an orthonormal basis of the range of $J_c = \partial r / \partial c$. $\tilde J$ and $\tilde r$ are what a change of $w$ does once $c$ has answered it (Kaufman's approximation).
+- **$c(w)$**: one least-squares solve where the rows are linear in $c$; a second Gauss–Newton sweep on $c$ alone where they are not.
+- **`warm_steps`** (60): the first steps train every weight. On a nonlinear equation a last layer solved on random features can settle on a wrong solution; a linear equation needs none.
+
+```python
+solved = {"last_layer": "solved", "warm_steps": 0}
+trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", lm=solved, **points)
+trainer.train_steps(num_steps=25, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 7e-07
+```
+
+Relative $L^2$ error after 100 steps, the last layer trained or solved (network 3 × 32, 2,000 equation points, the default boundary and initial points, seed 0):
+
+| Problem (catalog key) | `trained` | `solved` | Times lower |
+|---|---|---|---|
+| `heat` | 5.1e-06 | 3.9e-08 | 130 |
+| `heat`, `conditions="built_in"` | 2.3e-06 | 7.9e-11 | 29,000 |
+| `advection_diffusion` | 7.1e-05 | 1.6e-06 | 45 |
+| `wave` | 5.8e-04 | 2.3e-06 | 250 |
+| `poisson` | 2.4e-04 | 1.7e-06 | 140 |
+| `helmholtz` | 3.6e-04 | 3.8e-06 | 94 |
+| `heat_2d` | 3.2e-04 | 3.1e-05 | 10 |
+| `burgers_travelling_wave`, 200 steps | 1.9e-07 | 2.9e-08 | 6.5 |
+| `kdv_soliton`, 200 steps | 3.2e-06 | 2.8e-06 | 1.2 |
+
+1. **Linear equations** (the first seven rows, `warm_steps: 0`): 10 to 250 times lower, and 29,000 times with the data built in.
+2. **Nonlinear equations** (the last two rows, 60 warm steps): 6.5 times lower on the Burgers wave and level on KdV. They need the warm steps: with `warm_steps: 0` the Burgers wave stays at 0.12.
+3. **Cost**: a step takes 1.2 to 1.6 times a plain one, for one more Jacobian, of the last layer alone, and its QR factorization. At equal time the gain holds: heat is at 2.7e-06 after 200 plain steps and at 3.9e-08 after 100 solved ones, in two thirds of the time.
+4. **It needs** an output that is linear in the last layer's weights, which every architecture of the package has, and says so otherwise. It works with `conditions="built_in"`, with `normalize=True` and with trainable parameters of the equation.
+5. For `lm` only. The filter trains every weight.
 
 **Kalman filter** (`optimizer: filter`)
 
@@ -146,7 +191,7 @@ trainer = pde.build_trainer(
     batch_size=48, num_collocation_points=48, num_boundary_points=4, num_initial_points=8,
 )
 trainer.train_steps(num_steps=3000)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 1e-07
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 3e-08
 ```
 
 1. Keep the batch small: 48 equation rows and 16 on the boundary and the initial line. The boundary and initial points are drawn again at every step.
@@ -228,8 +273,11 @@ $$
 | A Dirichlet value on one side (an inlet) | plus $b_\text{lo} - g_\text{lo}$ | times $\xi$ |
 
 ```python
-trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", conditions="built_in")
+trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", lm=solved,
+                            conditions="built_in", **points)
 print(trainer.model.built_in)    # {'initial': True, 'sides': [(True, True)]}: what holds exactly, per field
+trainer.train_steps(num_steps=25, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # about 3e-09
 ```
 
 ```bash

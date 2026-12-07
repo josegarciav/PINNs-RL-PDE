@@ -1253,7 +1253,8 @@ class PDEBase:
         """Error of ``model`` against the exact solution on a jittered grid.
 
         Returns ``l2_error`` (relative L2, ``||u - u*|| / ||u*||``), ``mse``,
-        ``max_error`` and ``mean_error``.
+        ``max_error`` and ``mean_error``. A float64 network is graded in float64: in
+        float32 the exact solution itself is only good to about 1e-7.
 
         Raises:
             ValueError: If the PDE has no exact solution configured.
@@ -1261,6 +1262,8 @@ class PDEBase:
         if not self.has_exact_solution:
             raise ValueError(f"{self.config.name} has no exact solution configured")
         x, t = self.generate_collocation_points(num_points)
+        if any(p.dtype == torch.float64 for p in model.parameters()):
+            x, t = x.double(), t.double()
         u_exact = self.exact_solution(x, t)
         assert u_exact is not None  # has_exact_solution was checked above
         with torch.no_grad():

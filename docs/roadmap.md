@@ -100,6 +100,16 @@ $$
 - **Still in the loss**: Neumann and periodic sides; sides in two or more space dimensions.
 - **Not yet**: the compiled step for $g + d\,N_\theta$; a built-in slope for third-order equations (KdV's third condition); distance functions for sides in more dimensions.
 
+**R2 is in the package, on autograd** ([Training](training.md#options-and-defaults)): `lm: {last_layer: solved}`.
+
+$$
+c(w) = \arg\min_c \lVert r(w, c) \rVert^2, \qquad \delta_w = -(\tilde J^\top \tilde J + \lambda I)^{-1} \tilde J^\top \tilde r, \qquad \tilde J = (I - Q Q^\top) J_w
+$$
+
+- **$c$**: the last layer. **$w$**: every other weight. **$Q$**: an orthonormal basis of the range of $\partial r / \partial c$.
+- **Measured**: after 100 steps (3 × 32, seed 0) the error is 10 to 250 times lower on seven linear problems of the catalog, heat 5.1e-06 → 3.9e-08 and 7.9e-11 with the data built in (R3); 6.5 times lower on a travelling Burgers wave after 60 warm steps; level on KdV. A step costs 1.2 to 1.6 times a plain one. The table is in [Training](training.md#options-and-defaults).
+- **Not yet**: the solve in compiled code; the same for the filter; basis growth; the linear problems in two space dimensions timed against a classical solver.
+
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.
 
 ### R6. A network designed for the loop

@@ -528,7 +528,12 @@ class PDETrainer:
 
             cfg = self.config.training.lm
             self.optimizer = LevenbergMarquardt(
-                self.pde, self.model, damping=cfg.damping, tries=cfg.tries
+                self.pde,
+                self.model,
+                damping=cfg.damping,
+                tries=cfg.tries,
+                last_layer=cfg.last_layer,
+                warm_steps=cfg.warm_steps,
             )
             self._is_lbfgs = False
         elif optimizer_type == "filter":

@@ -101,10 +101,22 @@ class LMConfig:
         damping: The first damping ``lambda`` of ``(J^T J + lambda I) delta = -J^T r``;
             adapted at every step after that.
         tries: Dampings tried on one linearization before the step is given up.
+        last_layer: ``"trained"`` with the other weights, or ``"solved"``: the last layer
+            is the least-squares solution for the other weights at every step (variable
+            projection), and the step moves those alone.
+        warm_steps: With ``last_layer: solved``, the first steps that train every weight.
     """
 
     damping: float = 1e-3
     tries: int = 8
+    last_layer: str = "trained"  # "trained" | "solved"
+    warm_steps: int = 60
+
+    def __post_init__(self):
+        if self.last_layer not in ("trained", "solved"):
+            raise ValueError(
+                f"lm.last_layer must be 'trained' or 'solved', not {self.last_layer!r}"
+            )
 
 
 @dataclass
@@ -323,7 +335,12 @@ class TrainingConfig:
             lbfgs=LBFGSConfig(
                 **{k: _lbfgs_value(k, v) for k, v in lbfgs.items() if k in _LBFGS_FIELDS}
             ),
-            lm=LMConfig(damping=float(lm.get("damping", 1e-3)), tries=int(lm.get("tries", 8))),
+            lm=LMConfig(
+                damping=float(lm.get("damping", 1e-3)),
+                tries=int(lm.get("tries", 8)),
+                last_layer=str(lm.get("last_layer", "trained")),
+                warm_steps=int(lm.get("warm_steps", 60)),
+            ),
             filter=FilterConfig(
                 **{k: float(kalman[k]) for k in FilterConfig.__dataclass_fields__ if k in kalman}
             ),

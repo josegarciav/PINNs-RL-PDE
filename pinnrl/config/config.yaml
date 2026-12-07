@@ -327,6 +327,8 @@ training:
   lm:  # Levenberg-Marquardt (optimizer: "lm"); needs loss_function "mse" and fixed weights
     damping: 1.0e-3  # the first damping; adapted at every step
     tries: 8         # dampings tried on one linearization before the step is given up
+    last_layer: "trained"  # "solved": the last layer is solved by least squares at every step
+    warm_steps: 60   # with last_layer "solved", the first steps that train every weight
   filter:  # the Kalman filter (optimizer: "filter"); same requirements as lm
     prior: 1.0      # the first variance of every weight
     memory: 25.0    # it remembers one batch in 25 of those seen ...

@@ -282,6 +282,23 @@ def test_a_float64_trainer_validates_and_trains_with_adam():
     assert trainer.model(grid).dtype == torch.float64
 
 
+def test_a_float64_network_is_graded_in_float64():
+    pde = from_catalog("heat")
+
+    class Exact(torch.nn.Module):  # the exact solution, as a network in float64
+        def __init__(self):
+            super().__init__()
+            self.one = torch.nn.Parameter(torch.ones(1, dtype=torch.float64))
+
+        def forward(self, z):
+            decay = torch.exp(-0.1 * math.pi**2 * z[:, 1:])
+            return self.one * decay * torch.sin(math.pi * z[:, :1])
+
+    assert torch.get_default_dtype() == torch.float32  # the points are drawn in float32
+    assert pde.validate(Exact())["l2_error"] < 1e-13  # in float32 it would stop near 1e-7
+    assert pde.validate(Exact().float())["l2_error"] < 1e-5
+
+
 def test_more_rows_than_weights_solves_through_the_weights():
     torch.manual_seed(0)
     pde = from_catalog("heat")
@@ -340,6 +357,122 @@ def test_levenberg_marquardt_warns_about_a_large_network(monkeypatch):
     monkeypatch.setattr(LevenbergMarquardt, "LARGE", 10)
     with pytest.warns(UserWarning, match="few thousand weights"):
         LevenbergMarquardt(pde, trainer.model)
+
+
+@pytest.mark.parametrize("name", ["heat", "a system", "scaled inputs and outputs"])
+def test_the_jacobian_of_chosen_parameters(name):
+    pde, trainer, x, t = _build(name)
+    lin = Linearization(pde, trainer.model)
+    full = lin.linearize(x, t)
+    names = lin._names[-2:]  # the last layer: its weight and its bias
+    width = sum(dict(trainer.model.named_parameters())[n].numel() for n in names)
+    part = lin.linearize(x, t, only=names)
+    torch.testing.assert_close(part.residual, full.residual)
+    assert part.jacobian.shape == (full.jacobian.shape[0], width)
+    last = lin._model_size
+    torch.testing.assert_close(part.jacobian, full.jacobian[:, last - width : last])
+    first = lin.linearize(x, t, only=lin._names[:1])
+    torch.testing.assert_close(first.jacobian, full.jacobian[:, : first.jacobian.shape[1]])
+
+
+def test_the_last_layer_solved_on_a_linear_equation():
+    pde, trainer, x, t = _build("heat", n=32, optimizer="lm", lm={"last_layer": "solved"})
+    optimizer = trainer.optimizer
+    assert optimizer.last_layer == "solved" and optimizer.warm_steps == 60
+    lin = optimizer.linearization
+    names, solved, moved = optimizer._last
+    assert names == lin._names[-2:] and len(solved) == 6 and len(solved) + len(moved) == lin.size
+    before = lin.loss(x, t)
+    theta = optimizer._solve_last(lin.read(), x, t)
+    lin.write(theta)
+    state = lin.linearize(x, t)
+    assert state.loss < before
+    slope = state.jacobian[:, solved].T @ state.residual  # zero at a least-squares solution
+    assert float(slope.abs().max()) < 1e-9 * float(state.jacobian[:, solved].abs().max())
+    torch.testing.assert_close(theta[moved], lin.read()[moved])  # the other weights stay
+    again = optimizer._solve_last(theta, x, t)
+    torch.testing.assert_close(again, theta, rtol=0, atol=1e-7 * float(theta.abs().max()))
+
+
+def test_a_solved_last_layer_is_more_accurate_on_a_linear_equation():
+    errors = {}
+    for last_layer in ("trained", "solved"):
+        pde, trainer, _, _ = _build(
+            "heat", n=128, optimizer="lm", lm={"last_layer": last_layer, "warm_steps": 0}
+        )
+        out = trainer.train_steps(num_steps=10, resample_every=5)
+        assert out["loss"][-1] < out["loss"][0]
+        errors[last_layer] = pde.validate(trainer.model)["l2_error"]
+    assert errors["solved"] < 0.5 * errors["trained"]
+
+
+def test_the_warm_steps_train_every_weight():
+    weights = {}
+    for last_layer in ("trained", "solved"):
+        _, trainer, _, _ = _build(
+            "burgers", n=32, optimizer="lm", lm={"last_layer": last_layer, "warm_steps": 3}
+        )
+        trainer.train_steps(num_steps=3, resample_every=3)
+        weights[last_layer] = trainer.optimizer.linearization.read()
+        if last_layer == "solved":  # then the last layer is solved, on a nonlinear equation too
+            out = trainer.train_steps(num_steps=3, resample_every=3)
+            assert out["loss"][-1] <= out["loss"][0] and trainer.optimizer.steps == 6
+    torch.testing.assert_close(weights["solved"], weights["trained"])
+
+
+@pytest.mark.parametrize("name", ["a system", "observations", "scaled inputs and outputs"])
+def test_a_solved_last_layer_on_other_problems(name):
+    pde, trainer, _, _ = _build(
+        name, n=32, optimizer="lm", lm={"last_layer": "solved", "warm_steps": 1}
+    )
+    out = trainer.train_steps(num_steps=5, resample_every=5)
+    assert out["loss"][-1] < out["loss"][0]
+    assert bool(torch.isfinite(trainer.optimizer.linearization.read()).all())
+
+
+def test_a_solved_last_layer_with_the_data_built_in():
+    pde, trainer, _, _ = _build(
+        "heat",
+        n=64,
+        optimizer="lm",
+        conditions="built_in",
+        lm={"last_layer": "solved", "warm_steps": 0},
+    )
+    out = trainer.train_steps(num_steps=6, resample_every=3)
+    assert out["loss"][-1] < 1e-2 * out["loss"][0]
+
+
+def test_a_solved_last_layer_refuses_what_it_cannot_use():
+    pde, trainer, _, _ = _build("heat")
+    with pytest.raises(ValueError, match="last_layer"):
+        LevenbergMarquardt(pde, trainer.model, last_layer="frozen")
+    with pytest.raises(ValueError, match="last_layer"):
+        TrainingConfig.from_dict({"lm": {"last_layer": "frozen"}})
+    config = TrainingConfig.from_dict({"lm": {"last_layer": "solved", "warm_steps": 5}})
+    assert config.lm.last_layer == "solved" and config.lm.warm_steps == 5
+    assert TrainingConfig.from_dict({}).lm.last_layer == "trained"
+
+    class Squared(torch.nn.Module):  # an output that is not linear in the last layer
+        def __init__(self, inner):
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, z):
+            return self.inner(z) ** 2
+
+    with pytest.raises(ValueError, match="linear in the last layer"):
+        LevenbergMarquardt(pde, Squared(trainer.model), last_layer="solved")
+
+    class NoLinear(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.scale = torch.nn.Parameter(torch.ones(1, dtype=torch.float64))
+
+        def forward(self, z):
+            return self.scale * z.sum(dim=1, keepdim=True)
+
+    with pytest.raises(ValueError, match="ends in a linear layer"):
+        LevenbergMarquardt(pde, NoLinear(), last_layer="solved")
 
 
 def test_rows_without_their_counts():
