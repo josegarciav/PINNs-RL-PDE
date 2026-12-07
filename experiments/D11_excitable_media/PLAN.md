@@ -44,14 +44,14 @@ $$
 ## Measured (2026-12-07)
 
 1. Step 1: every single network fails on the two pulses; `lm` with the conditions built in solves Nagumo (README finding 1).
-2. Step 2: passed its kill rule. Hodgkin–Huxley 1.0e-03 and FitzHugh–Nagumo 1.4e-02 at 150 steps a window (finding 2).
+2. Step 2: passed its kill rule on three seeds. Hodgkin–Huxley 9.2e-04 to 2.2e-03 on $V$ and FitzHugh–Nagumo 1.3e-02 to 1.4e-02 on $v$ at 150 steps a window (finding 2).
 3. Step 3: not run. `error_fit` is not trusted on any window (finding 4); features of the network's output and the check `moved` came of it and are in the package (finding 5).
 4. Step 4: not run.
 
 ## Next
 
-1. Three seeds for the two marches at 150 steps.
-2. Step 3 with the new `error_fit`: is a window's measured error trusted now, and does a window halved on it stop the drift on FitzHugh–Nagumo?
+1. Other stimuli on the cable: a train of pulses, two pulses meeting.
+2. Step 3 is not ready: on the first window of FitzHugh–Nagumo the new `error_fit` has the size of the error to 5 % and misses the field by 49 %, refused by `moved` at 0.103 against 0.1. First a check with a wider margin where the pulse's place is weakly determined; then a window halved on its measured error.
 3. Steps to the end of a window by its loss in place of a fixed 150.
 4. `march` in the package: one call that returns the windows as one function.
 5. An inverse problem on the cable: the conductances from the potential at a few points.
