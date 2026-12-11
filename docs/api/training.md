@@ -8,6 +8,12 @@
 
 ::: training.restarts.RestartResult
 
+::: training.march.march
+
+::: training.march.Marched
+
+::: training.march.Spline
+
 ::: training.adaptive_weights.AdaptiveLossWeights
 
 ## The loss as a sum of squares

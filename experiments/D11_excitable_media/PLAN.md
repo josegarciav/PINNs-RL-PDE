@@ -53,7 +53,7 @@ $$
 1. Other stimuli on the cable: a train of pulses, two pulses meeting.
 2. Step 3 is not ready: on the first window of FitzHugh–Nagumo the new `error_fit` has the size of the error to 5 % and misses the field by 49 %, refused by `moved` at 0.103 against 0.1. First a check with a wider margin where the pulse's place is weakly determined; then a window halved on its measured error.
 3. Steps to the end of a window by its loss in place of a fixed 150.
-4. `march` in the package: one call that returns the windows as one function.
+4. Done: `march` is in the package, one call that returns the windows as one function (`pinnrl.training.march`, `CustomPDE.march`). `march.py` here stays as the prototype the results were made with.
 5. An inverse problem on the cable: the conductances from the potential at a few points.
 6. Step 4, the filter in the order of time.
 

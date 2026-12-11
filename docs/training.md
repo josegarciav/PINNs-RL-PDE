@@ -344,6 +344,73 @@ out = trainer.train_windows(cutoffs, steps_per_window=4000, resample_every=50, l
 
 Experiment [H04](benchmarks.md) measures what it buys on the systems where one-shot training fails.
 
+### Marching in windows
+
+`march` solves a problem window by window in time, each window with a new network:
+
+$$
+u_k(x, t) = u_{k-1}(x, t_k) + \frac{t - t_k}{t_{k+1} - t_k}\, N_k(x, t), \qquad t \in [t_k, t_{k+1}]
+$$
+
+- **$t_0 < \dots < t_K$**: the edges of the windows.
+- **$N_k$**: the network of window $k$, trained by `lm` on the residual and boundary rows of that window alone.
+- **$u_{k-1}(x, t_k)$**: what the window before hands over, its solution at its last time. It is built into the output (`conditions="built_in"`), so the start of a window holds exactly and is not a term of the loss. Window 0 starts from the problem's initial condition.
+- **The hand-over in one space dimension**: a cubic spline through $u_{k-1}(\cdot, t_k)$ on `nodes` points, so a window costs the same whatever its number.
+
+```python
+import math
+
+import torch
+
+from pinnrl import CustomPDE
+
+pde = CustomPDE(
+    "u_t - u_xx - u*(1 - u)*(u - a)",
+    domain={"x": (0.0, 60.0), "t": (0.0, 40.0)},
+    parameters={"a": 0.25, "x0": 20.0, "c": 0.5 / math.sqrt(2)},
+    initial_condition="1/(1 + exp((x - x0)/sqrt(2)))",
+    boundary_conditions={"dirichlet": {"type": "exact"}},
+    exact_solution="1/(1 + exp((x - x0 - c*t)/sqrt(2)))",
+    name="Nagumo front",
+)
+solution = pde.march(windows=4, steps=25, model={"hidden_dims": [16, 16]}, points=500, say=print)
+
+print(solution.edges)                                        # [0.0, 10.0, 20.0, 30.0, 40.0]
+print([f"{row['error']:.1e}" for row in solution.history])   # the error in each window
+print(f"{pde.validate(solution)['l2_error']:.1e}")           # the error over the whole time domain
+print(solution(torch.tensor([[25.0, 10.0], [25.0, 30.0]])))  # the field at two points (x, t)
+```
+
+| Argument | Meaning | Default |
+|---|---|---|
+| `windows` | The number of equal windows, or the edges `[t_0, ..., t_K]` | |
+| `steps` | Levenberg–Marquardt steps per window | |
+| `model` | The network of a window, as in `build_trainer(model=...)` | 3 × 32 `tanh` |
+| `points` | Residual points per step, drawn again every 5 steps; a quarter as many on the boundary | 2000 |
+| `nodes` | Nodes of the hand-over spline | 4001 |
+| `seed`, `say` | The random seed; a function called with one line of text per window | 0, silent |
+
+What it returns, a `Marched`:
+
+- **`solution(points)`**: the field at points `(x, t)`, each point sent to its window. It stands where a network does: `pde.validate(solution)` and `pde.compute_residual(solution, x, t)` work.
+- **`solution.edges`, `solution.models`, `solution.problems`**: the edges, and the network and the problem of each window. `error_fit(solution.problems[k], solution.models[k])` measures window $k$.
+- **`solution.history`**: per window its `loss` at the last step, its `seconds`, and its `error` against the exact solution where the problem has one.
+
+When to use it, from experiment [D11](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D11_excitable_media):
+
+1. **On a travelling pulse one network fails and marching follows it.** One 3 × 32 network over the whole domain of the Hodgkin–Huxley cable equation has an error of 0.97; nine windows of 150 steps give the potential to 0.1 to 0.3 % (three seeds).
+2. **A window must be trained to the end.** Its error is the start of every window after it. At 40 steps a window the FitzHugh–Nagumo pulse dies; at 150 it lives. `march` does not test for this: look at `history`.
+3. **Where one network works, do not march.** On the Nagumo front one network reaches 1.5e-04 and ten windows 3.8e-03.
+4. **It is not a faster solver.** The classical reference for the cable takes about 1 s and the march about 20 minutes.
+
+Limits, each raised as an error with its reason:
+
+- **Forward problems of first order in time** on a `CustomPDE` with an initial condition. No trainable parameters, records or parametric axes.
+- **One space dimension**: no derivative of order four or more in $x$ (the spline's fourth derivative is zero). On $u_t + u_{xxx} = 0$ marching ran and did not help.
+- **Two or more space dimensions**: there is no spline. A window takes the network before it as its start, so a window costs more the later it is (2.7 times from the first to the fourth on the heat equation in 2-D).
+
+`train_windows` above is another method: one network on a growing time span. The parts of `march` are published: windows in time (Wight and Zhao, 2020; Krishnapriyan et al., 2021; Penwarden et al., 2023), the start of a window built into the network (Roy and Castonguay, 2024), and the same recipe with random-feature networks for stiff ordinary differential equations (Fabiani et al., 2022, arXiv 2203.05337).
+
 ### Restarts
 
 A network that identifies an unknown function from sensor records can fail in ways the loss curve does not show. `pinnrl.training.train_with_restarts` retrains from a new seed until the fit passes a test it can run without knowing the truth:

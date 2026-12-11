@@ -27,7 +27,7 @@ import itertools
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import torch
@@ -39,6 +39,9 @@ from .pde_base import PDEBase, PDEConfig, _holds
 from .sensors import Sensor, SensorMisfit, sensor_misfit
 from .symbolic import CompiledExpression, compile_expression, derivative_name, split_derivative
 from .unknowns import UnknownFunction
+
+if TYPE_CHECKING:
+    from pinnrl.training.march import Marched
 
 _DUMMY_COORDINATE = "_x"  # the spatial input an ODE's network ignores
 
@@ -582,6 +585,51 @@ class CustomPDE(PDEBase):
         spec = copy.deepcopy(self._spec)
         spec["sensors"] = [s.to_spec() for s in self.sensors]
         return spec
+
+    def window(self, t0: float, t1: float, initial: Any = None) -> CustomPDE:
+        """The same problem on the time interval ``[t0, t1]``, as a new problem.
+
+        - ``initial``: the fields at ``t0``, in the forms of ``initial_condition``
+          (expressions, or a callable ``u0(x) -> (N, fields)``). ``None`` keeps this
+          problem's initial condition.
+        - Everything else is this problem's: the equations, the boundary conditions and
+          the exact solution, read at the same times as before. Its records (observation
+          data, sensors) are kept whole, those outside the interval too.
+        - It is built from the problem's description, so nothing trained comes with it:
+          a trainable parameter starts from its guess again, an unknown function from
+          new weights.
+
+        Raises:
+            ValueError: For a steady problem, or when ``t1`` is not after ``t0``.
+        """
+        if not self.time_dependent:
+            raise ValueError(f"{self.config.name}: a steady problem has no time interval")
+        if not float(t0) < float(t1):
+            raise ValueError(f"a window needs t0 < t1; got {t0} and {t1}")
+        spec = self.to_dict()
+        spec["domain"]["t"] = [float(t0), float(t1)]
+        callables = {  # what ``to_dict`` leaves out
+            "equations": self._residual_fn,
+            "initial_condition": self._ic_fn,
+            "initial_velocity": self._velocity_fn,
+            "exact_solution": self._exact_fn,
+        }
+        spec.update({key: fn for key, fn in callables.items() if fn is not None})
+        if initial is not None:
+            spec["initial_condition"] = initial
+        return CustomPDE.from_dict(
+            spec,
+            trainable_parameters=list(self.config.trainable_parameters),
+            parameter_initial_guesses=dict(self.config.parameter_initial_guesses),
+            observation_data=self.config.observation_data,
+            device=self.device,
+        )
+
+    def march(self, windows: int | Sequence[float], steps: int, **options: Any) -> Marched:
+        """A solution in time windows: :func:`pinnrl.training.march.march` on this problem."""
+        from pinnrl.training.march import march
+
+        return march(self, windows, steps, **options)
 
     def build_trainer(
         self,

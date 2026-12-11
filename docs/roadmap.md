@@ -122,7 +122,8 @@ $$
 **Harder equations.** Every method here fails on the same cases: a thin moving front or pulse, and more than three dimensions. Next problems, each with a classical reference solution: the Nagumo front, the FitzHugh–Nagumo pulse, and the Hodgkin–Huxley cable equation (a stiff reaction–diffusion system of four fields with a travelling pulse, whose resting state solves the equation).
 
 - **Measured** (experiment D11): one network over the whole domain fails on the two pulses with every optimizer (error 0.5 to 1). Marching in windows of time, each window a network whose start is built in, trained by `lm`, gives the Hodgkin–Huxley cable equation to 0.1 to 0.3 % on its four fields and FitzHugh–Nagumo to 1.4 % (three seeds).
-- **Next**: `march` as one call in the package; the length of a window from its measured error; the conductances of the cable from the potential at a few points.
+- **In the package**: `march`, the windows as one call (`pinnrl.training.march`).
+- **Next**: the length of a window from its measured error; the conductances of the cable from the potential at a few points.
 
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.
 
