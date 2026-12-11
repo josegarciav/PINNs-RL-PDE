@@ -1,0 +1,3377 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Physics-informed neural networks for forward and inverse PDE problems, evaluated against numerical references">
+      
+      
+      
+        <link rel="canonical" href="https://josegarciav.github.io/PINNs-RL-PDE/training/">
+      
+      
+        <link rel="prev" href="../custom_equations/">
+      
+      
+        <link rel="next" href="../inverse_problems/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.4">
+    
+    
+      
+        <title>Training - pinnrl</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#training" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="pinnrl" class="md-header__button md-logo" aria-label="pinnrl" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            pinnrl
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Training
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="blue"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="blue"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/josegarciav/PINNs-RL-PDE" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    josegarciav/PINNs-RL-PDE
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../getting_started/" class="md-tabs__link">
+          
+  
+  
+  Start
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../custom_equations/" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../theory/" class="md-tabs__link">
+          
+  
+  
+  Theory
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../engine/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Engine
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../benchmarks/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Benchmarks
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../roadmap/" class="md-tabs__link">
+          
+  
+  
+  Project
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="pinnrl" class="md-nav__button md-logo" aria-label="pinnrl" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    pinnrl
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/josegarciav/PINNs-RL-PDE" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    josegarciav/PINNs-RL-PDE
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Start
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting_started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../when_to_use/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    When to use a PINN
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../equations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../custom_equations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Custom equations
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Training
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Training
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Command line
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Command line">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#options-and-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Options and defaults
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Python">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#time-marching" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time-marching
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#marching-in-windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Marching in windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#restarts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restarts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reloading-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reloading a run
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measuring-the-error-without-the-exact-solution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measuring the error without the exact solution
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choosing-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../inverse_problems/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inverse problems
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_twins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process twins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets (The Well)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dashboard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dashboard
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../applications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Applications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Theory
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Theory
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/well_posedness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Well-posedness and stability
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/identifiability/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Identifiability and conditioning
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/bayesian/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Bayesian view and uncertainty
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/numerical_analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The numerical-analysis bridge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../theory/equivalence_regions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Equivalence regions and swarm sampling
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../engine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Engine
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command line
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration file
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Environment variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_4" id="__nav_7_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/neural_networks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Neural networks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/pdes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PDEs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/training/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Training
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/native/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Native engine
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/rl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    RL sampler
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/plots/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plots
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/analysis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Analysis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/uq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Uncertainty
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/process/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Command-line entry points
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../history/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What has been built
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Research program
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../paper/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Software paper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#command-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Command line
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Command line">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#options-and-defaults" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Options and defaults
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Python">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#time-marching" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Time-marching
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#marching-in-windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Marching in windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#restarts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Restarts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reloading-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reloading a run
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measuring-the-error-without-the-exact-solution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measuring the error without the exact solution
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choosing-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="training">Training<a class="headerlink" href="#training" title="Permanent link">&para;</a></h1>
+<p>This page is for anyone who trains a network with <code>pinnrl</code>, from the command line or from Python. It states the loss, lists every option with its packaged default, and gives the workflows as steps.</p>
+<div class="arithmatex">\[
+\mathcal{L}(\theta) = w_r\,\mathcal{L}_r + w_b\,\mathcal{L}_b + w_i\,\mathcal{L}_i + w_d\,\mathcal{L}_d,
+\qquad
+\mathcal{L}_r = \frac{1}{N_r}\sum_{j=1}^{N_r} \ell\big(\mathcal{N}[u_\theta](x_j, t_j)\big)
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(\mathcal{N}[u_\theta]\)</span></strong>: the residual of the equation <span class="arithmatex">\(\mathcal{N}[u] = 0\)</span> on the network <span class="arithmatex">\(u_\theta\)</span>.</li>
+<li><strong>Collocation point</strong>: a point <span class="arithmatex">\((x_j, t_j)\)</span> inside the domain where the residual is evaluated. A batch holds <span class="arithmatex">\(N_r\)</span> of them.</li>
+<li><strong><span class="arithmatex">\(\mathcal{L}_b\)</span>, <span class="arithmatex">\(\mathcal{L}_i\)</span>, <span class="arithmatex">\(\mathcal{L}_d\)</span></strong>: the same mean for the boundary-condition error, the initial-condition error and the misfit <span class="arithmatex">\(u_\theta - u_\text{obs}\)</span> to the observations. <span class="arithmatex">\(\mathcal{L}_d\)</span> is zero when none are attached.</li>
+<li><strong><span class="arithmatex">\(\ell\)</span></strong>: the error's square (<code>mse</code>, the default), its absolute value (<code>mae</code>) or the Huber function (<code>huber</code>).</li>
+<li><strong><span class="arithmatex">\(w_r, w_b, w_i, w_d\)</span></strong>: the loss weights <code>residual</code>, <code>boundary</code>, <code>initial</code> and <code>data</code>.</li>
+</ul>
+<p>The mode selects which terms count. The physics terms are <span class="arithmatex">\(\mathcal{L}_r\)</span>, <span class="arithmatex">\(\mathcal{L}_b\)</span> and <span class="arithmatex">\(\mathcal{L}_i\)</span>.</p>
+<table>
+<thead>
+<tr>
+<th><code>mode</code></th>
+<th>Terms in the loss</th>
+<th>Trained</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>forward</code> (default)</td>
+<td>physics terms, plus data if observations are attached</td>
+<td><span class="arithmatex">\(\theta\)</span></td>
+</tr>
+<tr>
+<td><code>inverse</code></td>
+<td>physics terms and data</td>
+<td><span class="arithmatex">\(\theta\)</span> and the selected parameters of the equation (see <a href="../inverse_problems/">Inverse problems</a>)</td>
+</tr>
+<tr>
+<td><code>data_augmented</code></td>
+<td>physics terms and data</td>
+<td><span class="arithmatex">\(\theta\)</span></td>
+</tr>
+<tr>
+<td><code>data_only</code></td>
+<td>data only</td>
+<td><span class="arithmatex">\(\theta\)</span></td>
+</tr>
+</tbody>
+</table>
+<p>Outside <code>forward</code>, a data weight of zero or less is replaced by 1.</p>
+<h2 id="command-line">Command line<a class="headerlink" href="#command-line" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pinnrl-train<span class="w"> </span>--pde<span class="w"> </span>&lt;key&gt;<span class="w"> </span><span class="o">[</span>--arch<span class="w"> </span>&lt;architecture&gt;<span class="o">]</span><span class="w"> </span><span class="o">[</span>options<span class="o">]</span>
+</code></pre></div>
+<p>Unset options come from the packaged <code>config.yaml</code>: its <code>training</code> block, the chosen <code>architectures</code> entry, and the PDE's block in <code>pde_configs</code>. Pass <code>--config my.yaml</code> to use your own.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Flags</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Problem</td>
+<td><code>--pde</code> (key or display name) or <code>--pde-file</code> (your own equation as YAML, see <a href="../custom_equations/">Custom equations</a>), <code>--arch</code> (<code>feedforward</code>, <code>resnet</code>, <code>fourier</code>, <code>siren</code>, <code>fno</code>, <code>attention</code>, <code>autoencoder</code>), <code>--config</code>, <code>--device</code> (<code>cpu</code>, <code>mps</code>, <code>cuda</code>; falls back to CPU)</td>
+</tr>
+<tr>
+<td>Budget</td>
+<td><code>--epochs</code>, <code>--batch-size</code>, <code>--collocation-points</code>, <code>--boundary-points</code>, <code>--initial-points</code>, <code>--lr</code></td>
+</tr>
+<tr>
+<td>Sampling</td>
+<td><code>--collocation-distribution</code> (<code>uniform</code>, <code>stratified</code>, <code>residual_based</code>); <code>--rl</code> for the experimental bandit sampler (1-D)</td>
+</tr>
+<tr>
+<td>Optimizer</td>
+<td><code>--optimizer</code> (<code>adam</code>, <code>lbfgs</code>, <code>adam_lbfgs</code>, <code>lm</code>, <code>filter</code>), <code>--lr-scheduler</code> (<code>cosine</code>, <code>reduce_lr</code>), <code>--weight-decay</code>, <code>--gradient-clipping</code>, <code>--early-stopping</code> (<code>on</code>, <code>off</code>)</td>
+</tr>
+<tr>
+<td>Loss</td>
+<td><code>--adaptive-weights</code> (<code>off</code>, <code>lrw</code>, <code>rbw</code>), <code>--loss-function</code> (<code>mse</code>, <code>mae</code>, <code>huber</code>), <code>--huber-delta</code></td>
+</tr>
+<tr>
+<td>Mode</td>
+<td><code>--mode</code> (<code>forward</code>, <code>inverse</code>, <code>data_only</code>, <code>data_augmented</code>)</td>
+</tr>
+<tr>
+<td>Engine</td>
+<td><code>--derivatives</code> (<code>auto</code>, <code>autograd</code>; <code>native</code> is an old alias of <code>auto</code>), <code>--normalize</code>, <code>--conditions</code> (<code>loss</code>, <code>built_in</code>)</td>
+</tr>
+<tr>
+<td>Inverse</td>
+<td><code>--identify NAME</code> (repeatable), <code>--initial-guess NAME=VALUE</code>, <code>--obs-path file.npz</code>, <code>--obs-points</code>, <code>--obs-noise</code></td>
+</tr>
+<tr>
+<td>Datasets</td>
+<td><code>--dataset NAME</code>, <code>--dataset-split</code>, <code>--dataset-traj</code>, <code>--dataset-points</code>, <code>--dataset-steps</code>, <code>--dataset-seed</code>, <code>--dataset-base</code></td>
+</tr>
+</tbody>
+</table>
+<p>Examples:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># Burgers with residual-based adaptive sampling and Adam followed by L-BFGS</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>pinnrl-train<span class="w"> </span>--pde<span class="w"> </span>burgers<span class="w"> </span>--arch<span class="w"> </span>fourier<span class="w"> </span>--epochs<span class="w"> </span><span class="m">3000</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--collocation-distribution<span class="w"> </span>residual_based<span class="w"> </span>--optimizer<span class="w"> </span>adam_lbfgs
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="c1"># 2-D heat with gradient-balanced loss weights</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>pinnrl-train<span class="w"> </span>--pde<span class="w"> </span>heat_2d<span class="w"> </span>--arch<span class="w"> </span>fourier<span class="w"> </span>--adaptive-weights<span class="w"> </span>lrw
+</code></pre></div>
+<ul>
+<li>Each run is saved in <code>./runs/&lt;timestamp&gt;_&lt;PDE display name&gt;_&lt;arch&gt;_&lt;rl|no_rl&gt;/</code>.</li>
+<li>A Well run has the dataset name in place of the PDE (see <a href="../datasets/">Datasets</a>).</li>
+<li>Early-stopping <code>patience</code> is counted in epochs. Validation runs every <code>validation_frequency</code> epochs.</li>
+</ul>
+<h3 id="options-and-defaults">Options and defaults<a class="headerlink" href="#options-and-defaults" title="Permanent link">&para;</a></h3>
+<p>Defaults are the values of the <code>training</code> block of the packaged <code>config.yaml</code>. The full key list is in the <a href="../reference/config/">configuration reference</a>.</p>
+<p><strong>Budget</strong></p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>num_epochs</code></td>
+<td><code>--epochs</code></td>
+<td>3000</td>
+<td>Epochs</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td><code>--batch-size</code></td>
+<td>2048</td>
+<td>Collocation points per optimizer step</td>
+</tr>
+<tr>
+<td><code>num_collocation_points</code></td>
+<td><code>--collocation-points</code></td>
+<td>5000</td>
+<td>Collocation points per epoch</td>
+</tr>
+<tr>
+<td><code>num_boundary_points</code></td>
+<td><code>--boundary-points</code></td>
+<td>5000</td>
+<td>Points per boundary face</td>
+</tr>
+<tr>
+<td><code>num_initial_points</code></td>
+<td><code>--initial-points</code></td>
+<td>5000</td>
+<td>Points on the initial condition</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Epoch</strong>: <code>max(1, num_collocation_points // batch_size)</code> optimizer steps on freshly sampled batches. With <code>lbfgs</code> it is one full batch.</li>
+</ul>
+<p><strong>Optimizer</strong></p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>optimizer</code></td>
+<td><code>--optimizer</code></td>
+<td><code>adam</code></td>
+<td><code>adam</code>, <code>lbfgs</code>, <code>adam_lbfgs</code> (Adam first, then L-BFGS), <code>lm</code> (Levenberg–Marquardt) or <code>filter</code> (a Kalman filter), both below</td>
+</tr>
+<tr>
+<td><code>adam_lbfgs_switch_ratio</code></td>
+<td>none</td>
+<td>0.7</td>
+<td>Fraction of the epochs spent in the Adam phase</td>
+</tr>
+<tr>
+<td><code>optimizer_config.learning_rate</code></td>
+<td><code>--lr</code></td>
+<td>0.005</td>
+<td>Learning rate</td>
+</tr>
+<tr>
+<td><code>optimizer_config.weight_decay</code></td>
+<td><code>--weight-decay</code></td>
+<td>0.0005; 0 in an inverse run</td>
+<td>L2 penalty on the network weights (Adam only)</td>
+</tr>
+<tr>
+<td><code>gradient_clipping</code></td>
+<td><code>--gradient-clipping</code></td>
+<td>1.0; 0 in an inverse run</td>
+<td>Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of <code>TrainingConfig</code></td>
+</tr>
+<tr>
+<td><code>lbfgs</code></td>
+<td>none</td>
+<td><code>history_size</code> 50, <code>max_iter</code> 20, <code>line_search_fn</code> <code>strong_wolfe</code>, <code>tolerance_grad</code> 1e-7, <code>tolerance_change</code> 1e-9</td>
+<td>Passed to <code>torch.optim.LBFGS</code></td>
+</tr>
+<tr>
+<td><code>lm</code></td>
+<td>none</td>
+<td><code>damping</code> 1e-3, <code>tries</code> 8, <code>last_layer</code> <code>trained</code>, <code>warm_steps</code> 60</td>
+<td>Levenberg–Marquardt: the first damping, the dampings tried per step, and the last layer <code>trained</code> or <code>solved</code> (below)</td>
+</tr>
+<tr>
+<td><code>filter</code></td>
+<td>none</td>
+<td><code>prior</code> 1, <code>memory</code> 25, <code>shortest</code> 20, <code>cap</code> 1e20</td>
+<td>The Kalman filter: the first variance of a weight, the memory, and the cap on a variance</td>
+</tr>
+<tr>
+<td><code>precision</code></td>
+<td>none</td>
+<td><code>auto</code></td>
+<td><code>float32</code>, <code>float64</code>, or <code>auto</code>: float64 with <code>lm</code> and <code>filter</code>, float32 otherwise</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>L-BFGS runs without gradient clipping, weight decay or adaptive weights.</li>
+<li>Parameters of the equation that are being identified never receive weight decay.</li>
+<li><strong>L-BFGS safeguard</strong>: a step whose loss is not finite, or more than 10 times the loss before it, is rolled back and the L-BFGS rate is halved. After 3 such steps in a row the trainer returns to Adam.</li>
+</ul>
+<p><strong>Levenberg–Marquardt</strong> (<code>optimizer: lm</code>)</p>
+<p>Adam and L-BFGS see the loss as one number. The loss is a sum of squares, and this optimizer uses each of them:</p>
+<div class="arithmatex">\[
+L(\theta) = \lVert r(\theta) \rVert^2, \qquad (J^\top J + \lambda I)\,\delta = -J^\top r, \qquad \theta \leftarrow \theta + \delta
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(r\)</span></strong>: one row per point. The equation's residual at each collocation point and the misfit at each boundary, initial and data point, scaled so the squares sum to the trainer's loss.</li>
+<li><strong><span class="arithmatex">\(J\)</span></strong>: the Jacobian <span class="arithmatex">\(\partial r / \partial \theta\)</span>, how each row moves with each weight. It covers the network's weights and the equation's own trainable parameters.</li>
+<li><strong><span class="arithmatex">\(\lambda\)</span></strong>: the damping. Large, the step is a short gradient step. Small, it is the Gauss–Newton step, which solves the linearized problem exactly.</li>
+<li><strong>Gain ratio</strong>: the decrease of the loss divided by the decrease the linear model promised. A step that raises the loss is undone and tried with a larger <span class="arithmatex">\(\lambda\)</span>; after an accepted step <span class="arithmatex">\(\lambda\)</span> shrinks.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pinnrl.pdes.catalog</span><span class="w"> </span><span class="kn">import</span> <span class="n">from_catalog</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">torch</span><span class="o">.</span><span class="n">manual_seed</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">pde</span> <span class="o">=</span> <span class="n">from_catalog</span><span class="p">(</span><span class="s2">&quot;heat&quot;</span><span class="p">)</span>       <span class="c1"># u_t = alpha u_xx, u = 0 on both sides</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">small</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;hidden_dims&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">32</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">32</span><span class="p">],</span> <span class="s2">&quot;layer_norm&quot;</span><span class="p">:</span> <span class="kc">False</span><span class="p">}</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">points</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span> <span class="n">num_collocation_points</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>              <span class="n">num_boundary_points</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">num_initial_points</span><span class="o">=</span><span class="mi">500</span><span class="p">)</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">pde</span><span class="o">.</span><span class="n">build_trainer</span><span class="p">(</span><span class="s2">&quot;feedforward&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">small</span><span class="p">,</span> <span class="n">optimizer</span><span class="o">=</span><span class="s2">&quot;lm&quot;</span><span class="p">,</span> <span class="o">**</span><span class="n">points</span><span class="p">)</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">trainer</span><span class="o">.</span><span class="n">train_steps</span><span class="p">(</span><span class="n">num_steps</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span> <span class="n">resample_every</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;relative L2 error: </span><span class="si">{</span><span class="n">pde</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">)[</span><span class="s1">&#39;l2_error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># about 2e-04</span>
+</code></pre></div>
+<ol>
+<li>It works for any equation of the package, with no code per equation (<code>pinnrl.training.least_squares.Linearization</code> gives <span class="arithmatex">\(r\)</span> and <span class="arithmatex">\(J\)</span> for your own optimizer).</li>
+<li>It needs <code>loss_function: mse</code> and fixed loss weights (no adaptive weighting), each row at one point, and derivatives up to order 4.</li>
+<li>It runs in float64 by default (<code>precision: auto</code>). In float32 the error stops near 1e-4.</li>
+<li>
+<p>A step costs the square of the number of weights, or of rows if fewer. Use networks of a few thousand weights: 3 × 32, not 6 × 256. Above 20,000 weights the optimizer warns; the filter refuses above 8,000.</p>
+<ul>
+<li><strong>Defaults</strong>: <code>pde.build_trainer(optimizer="lm")</code> alone takes the network and the points written out above, and <code>optimizer="filter"</code> the same network with batches of 48 (the <code>least_squares:</code> block of <code>config.yaml</code>). Whatever the call names is kept, and so is another architecture, with its own packaged size.</li>
+<li>There is no learning rate and no schedule. Keep each batch for a few steps (<code>resample_every</code>).</li>
+</ul>
+</li>
+</ol>
+<p>The same algorithm as a prototype in plain PyTorch (<a href="https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D10_least_squares_optimizer">experiment D10</a>) reaches, on one core in 60 s, errors 120 times (heat) and 220 times (KdV) below Adam then L-BFGS, and 3 times below on Burgers, where the front sets the error. The packaged optimizer takes the same steps; it has not been timed against the prototype yet.</p>
+<p><strong>The last layer solved</strong> (<code>lm: {last_layer: solved}</code>)</p>
+<p>A network is linear in its last layer, <span class="arithmatex">\(u_\theta = c^\top \phi(x; w) + c_0\)</span>. For a linear equation the rows are then linear in <span class="arithmatex">\(c\)</span>, so <span class="arithmatex">\(c\)</span> is solved, not trained, and the step moves <span class="arithmatex">\(w\)</span> alone (variable projection):</p>
+<div class="arithmatex">\[
+c(w) = \arg\min_c \lVert r(w, c) \rVert^2, \qquad \delta_w = -(\tilde J^\top \tilde J + \lambda I)^{-1} \tilde J^\top \tilde r, \qquad \tilde J = (I - Q Q^\top) J_w, \quad \tilde r = (I - Q Q^\top)\, r
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(c\)</span>, <span class="arithmatex">\(c_0\)</span></strong>: the weights and the bias of the last layer. <strong><span class="arithmatex">\(w\)</span></strong>: every other weight, and the equation's own trainable parameters.</li>
+<li><strong><span class="arithmatex">\(\phi\)</span></strong>: the outputs of the last hidden layer. They are the basis; <span class="arithmatex">\(w\)</span> shapes it.</li>
+<li><strong><span class="arithmatex">\(Q\)</span></strong>: an orthonormal basis of the range of <span class="arithmatex">\(J_c = \partial r / \partial c\)</span>. <span class="arithmatex">\(\tilde J\)</span> and <span class="arithmatex">\(\tilde r\)</span> are what a change of <span class="arithmatex">\(w\)</span> does once <span class="arithmatex">\(c\)</span> has answered it (Kaufman's approximation).</li>
+<li><strong><span class="arithmatex">\(c(w)\)</span></strong>: one least-squares solve where the rows are linear in <span class="arithmatex">\(c\)</span>; a second Gauss–Newton sweep on <span class="arithmatex">\(c\)</span> alone where they are not.</li>
+<li><strong><code>warm_steps</code></strong> (60): the first steps train every weight. On a nonlinear equation a last layer solved on random features can settle on a wrong solution; a linear equation needs none.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">solved</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;last_layer&quot;</span><span class="p">:</span> <span class="s2">&quot;solved&quot;</span><span class="p">,</span> <span class="s2">&quot;warm_steps&quot;</span><span class="p">:</span> <span class="mi">0</span><span class="p">}</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">pde</span><span class="o">.</span><span class="n">build_trainer</span><span class="p">(</span><span class="s2">&quot;feedforward&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">small</span><span class="p">,</span> <span class="n">optimizer</span><span class="o">=</span><span class="s2">&quot;lm&quot;</span><span class="p">,</span> <span class="n">lm</span><span class="o">=</span><span class="n">solved</span><span class="p">,</span> <span class="o">**</span><span class="n">points</span><span class="p">)</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">trainer</span><span class="o">.</span><span class="n">train_steps</span><span class="p">(</span><span class="n">num_steps</span><span class="o">=</span><span class="mi">25</span><span class="p">,</span> <span class="n">resample_every</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;relative L2 error: </span><span class="si">{</span><span class="n">pde</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">)[</span><span class="s1">&#39;l2_error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># about 3e-07</span>
+</code></pre></div>
+<p>Relative <span class="arithmatex">\(L^2\)</span> error after 100 steps, the last layer trained or solved (network 3 × 32, 2,000 equation points, the default boundary and initial points, seed 0):</p>
+<table>
+<thead>
+<tr>
+<th>Problem (catalog key)</th>
+<th><code>trained</code></th>
+<th><code>solved</code></th>
+<th>Times lower</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>heat</code></td>
+<td>5.1e-06</td>
+<td>3.9e-08</td>
+<td>130</td>
+</tr>
+<tr>
+<td><code>heat</code>, <code>conditions="built_in"</code></td>
+<td>2.3e-06</td>
+<td>7.9e-11</td>
+<td>29,000</td>
+</tr>
+<tr>
+<td><code>advection_diffusion</code></td>
+<td>7.1e-05</td>
+<td>1.6e-06</td>
+<td>45</td>
+</tr>
+<tr>
+<td><code>wave</code></td>
+<td>5.8e-04</td>
+<td>2.3e-06</td>
+<td>250</td>
+</tr>
+<tr>
+<td><code>poisson</code></td>
+<td>2.4e-04</td>
+<td>1.7e-06</td>
+<td>140</td>
+</tr>
+<tr>
+<td><code>helmholtz</code></td>
+<td>3.6e-04</td>
+<td>3.8e-06</td>
+<td>94</td>
+</tr>
+<tr>
+<td><code>heat_2d</code></td>
+<td>3.2e-04</td>
+<td>3.1e-05</td>
+<td>10</td>
+</tr>
+<tr>
+<td><code>burgers_travelling_wave</code>, 200 steps</td>
+<td>1.9e-07</td>
+<td>2.9e-08</td>
+<td>6.5</td>
+</tr>
+<tr>
+<td><code>kdv_soliton</code>, 200 steps</td>
+<td>3.2e-06</td>
+<td>2.8e-06</td>
+<td>1.2</td>
+</tr>
+</tbody>
+</table>
+<ol>
+<li><strong>Linear equations</strong> (the first seven rows, <code>warm_steps: 0</code>): 10 to 250 times lower, and 29,000 times with the data built in.</li>
+<li><strong>Nonlinear equations</strong> (the last two rows, 60 warm steps): 6.5 times lower on the Burgers wave and level on KdV. They need the warm steps: with <code>warm_steps: 0</code> the Burgers wave stays at 0.12.</li>
+<li><strong>Cost</strong>: a step takes 1.2 to 1.6 times a plain one, for one more Jacobian, of the last layer alone, and its QR factorization. At equal time the gain holds: heat is at 2.7e-06 after 200 plain steps and at 3.9e-08 after 100 solved ones, in two thirds of the time.</li>
+<li><strong>It needs</strong> an output that is linear in the last layer's weights, which every architecture of the package has, and says so otherwise. It works with <code>conditions="built_in"</code>, with <code>normalize=True</code> and with trainable parameters of the equation.</li>
+<li>For <code>lm</code> only. The filter trains every weight.</li>
+</ol>
+<p><strong>Kalman filter</strong> (<code>optimizer: filter</code>)</p>
+<p>The same rows, taken as a stream. Each step draws a small batch of fresh rows, never seen again, and updates the weights and their covariance:</p>
+<div class="arithmatex">\[
+K = P J^\top (J P J^\top + I)^{-1}, \qquad \theta \leftarrow \theta - K r, \qquad P \leftarrow \frac{P - K J P}{f}
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(P\)</span></strong>: the covariance of the weights. It is the memory: what every earlier batch said about each direction of the weights, so 64 rows move the weights as thousands would.</li>
+<li><strong><span class="arithmatex">\(K\)</span></strong>: the gain. Rows along directions that <span class="arithmatex">\(P\)</span> holds uncertain move the weights most.</li>
+<li><strong><span class="arithmatex">\(f\)</span></strong>: the forgetting factor, <span class="arithmatex">\(1 - 1/\max(20, k/25)\)</span> at step <span class="arithmatex">\(k\)</span>. The filter remembers one batch in 25 of those seen, at least 20: short early, while the network is far off, long late.</li>
+<li><strong>Cap</strong>: no variance may exceed <code>cap</code> times <code>prior</code>. Forgetting inflates the directions no row measures, without bound otherwise. A direction measured with information <span class="arithmatex">\(\lambda\)</span> per batch is corrected at the rate <span class="arithmatex">\(\min(1 - f,\ \text{cap} \cdot \lambda)\)</span>, so the cap sets how weak a direction the filter still corrects.</li>
+<li><strong>Square root</strong>: the filter carries <span class="arithmatex">\(S\)</span> with <span class="arithmatex">\(P = S S^\top\)</span> and takes the same step through it, from <span class="arithmatex">\(J S = U \Sigma V^\top\)</span>: <span class="arithmatex">\(\theta \leftarrow \theta - S V\, \Sigma (\Sigma^2 + I)^{-1} U^\top r\)</span> and <span class="arithmatex">\(S \leftarrow S\,(I + V D V^\top)/\sqrt{f}\)</span> with <span class="arithmatex">\(D = (I + \Sigma^2)^{-1/2} - I\)</span>. <span class="arithmatex">\(S\)</span> holds the square root of <span class="arithmatex">\(P\)</span>'s range, so the variances may span 32 decades in double precision where <span class="arithmatex">\(P\)</span> itself allows 16.</li>
+<li><strong>Refusal</strong>: a step that raises the loss of its own batch more than fourfold is undone and tried again with the rows' noise 4, 16, … 1024 times larger (<span class="arithmatex">\(I \to nI\)</span> in <span class="arithmatex">\(K\)</span>: a shorter step). If every try fails the batch is skipped and <span class="arithmatex">\(P\)</span> starts again. <code>optimizer.retried</code> and <code>optimizer.rejected</code> count both.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">pde</span><span class="o">.</span><span class="n">build_trainer</span><span class="p">(</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="s2">&quot;feedforward&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">small</span><span class="p">,</span> <span class="n">optimizer</span><span class="o">=</span><span class="s2">&quot;filter&quot;</span><span class="p">,</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">batch_size</span><span class="o">=</span><span class="mi">48</span><span class="p">,</span> <span class="n">num_collocation_points</span><span class="o">=</span><span class="mi">48</span><span class="p">,</span> <span class="n">num_boundary_points</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">num_initial_points</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">)</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">trainer</span><span class="o">.</span><span class="n">train_steps</span><span class="p">(</span><span class="n">num_steps</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;relative L2 error: </span><span class="si">{</span><span class="n">pde</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">)[</span><span class="s1">&#39;l2_error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># about 2e-08</span>
+</code></pre></div>
+<ol>
+<li>Keep the batch small: 48 equation rows and 16 on the boundary and the initial line. The boundary and initial points are drawn again at every step.</li>
+<li>The requirements are Levenberg–Marquardt's. <span class="arithmatex">\(P\)</span> has one entry per pair of weights: at most 8,000 weights.</li>
+<li><code>trainer.optimizer.covariance</code> is <span class="arithmatex">\(P\)</span> after training and <code>trainer.optimizer.root</code> is <span class="arithmatex">\(S\)</span>.</li>
+<li><strong>The cap is the late floor.</strong> After 3,000 steps (3 × 32, seed 0), with <code>cap</code> 1e12 and 1e20: heat with the data built in 5.9e-10 and 9.8e-13; heat with the data in the loss 8.7e-09 and 1.0e-09; the KdV soliton 4.2e-04 with both, where the error is far above the floor. The square root is what allows 1e20.</li>
+<li><strong>A thin front needs more than 48 uniform rows.</strong> On <code>burgers_travelling_wave</code>, whose front is 2 % of the domain, the filter stays at 0.73 where <code>lm</code> on 2,000 points reaches 2e-07. In the prototype the filter fits such a front once it chooses its rows by residual and uncertainty; that choice is not in the package yet.</li>
+</ol>
+<p>In the prototype (experiment D10, 180 s on one core, three seeds) the filter ends 12 to 150 times below Levenberg–Marquardt on heat, Burgers and KdV, and is the best method found on Allen–Cahn. Late on heat and KdV a self-scaled Broyden method, which the package does not have, is ahead of it. The packaged filter has not been timed against the prototype yet.</p>
+<p><strong>Learning-rate schedule</strong></p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scheduler_type</code></td>
+<td><code>--lr-scheduler</code></td>
+<td><code>cosine</code></td>
+<td><code>cosine</code>, <code>reduce_lr</code> or <code>constant</code> (<code>constant</code> only through the config)</td>
+</tr>
+<tr>
+<td><code>warmup_epochs</code></td>
+<td>none</td>
+<td>0</td>
+<td>Epochs of linear ramp before the schedule starts</td>
+</tr>
+<tr>
+<td><code>reduce_lr_params</code></td>
+<td>none</td>
+<td><code>factor</code> 0.5, <code>patience</code> 50, <code>min_lr</code> 1e-6</td>
+<td>The plateau schedule, and the floor of the cosine one</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>cosine</code> runs from <code>learning_rate</code> to <code>min_lr</code> over <code>num_epochs - warmup_epochs</code>.</li>
+<li><code>reduce_lr</code> watches the epoch training loss.</li>
+<li>While L-BFGS runs, any schedule other than <code>constant</code> is replaced by <code>reduce_lr</code>.</li>
+</ul>
+<p><strong>Sampler</strong></p>
+<table>
+<thead>
+<tr>
+<th><code>collocation_distribution</code></th>
+<th>Default</th>
+<th>How points are drawn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uniform</code></td>
+<td>yes</td>
+<td>Uniformly at random in the domain</td>
+</tr>
+<tr>
+<td><code>stratified</code></td>
+<td>no</td>
+<td>Each axis cut into equal bins with one random sample per bin (Latin-hypercube style)</td>
+</tr>
+<tr>
+<td><code>residual_based</code></td>
+<td>no</td>
+<td>RAD, residual-based adaptive distribution (Wu et al., 2023): from a uniform pool of 4 times the batch, with probability <span class="arithmatex">\(p \propto \lvert r\rvert^k / \overline{\lvert r\rvert^k} + c\)</span> in the residual <span class="arithmatex">\(r\)</span>, with <span class="arithmatex">\(k = 1\)</span>, <span class="arithmatex">\(c = 0\)</span></td>
+</tr>
+<tr>
+<td><code>adaptive</code> (<code>--rl</code>)</td>
+<td>no</td>
+<td>Experimental bandit on a 16 × 8 grid of <span class="arithmatex">\((x, t)\)</span> cells, 1-D equations only; half the points from the policy, half uniform</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><code>residual_based</code> falls back to <code>uniform</code> when the residual cannot be computed or the weights are not finite.</li>
+</ul>
+<p><strong>Loss</strong></p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>loss_weights</code></td>
+<td>none</td>
+<td><code>residual</code> 15, <code>boundary</code> 20, <code>initial</code> 10, <code>data</code> 10</td>
+<td>The static weights <span class="arithmatex">\(w_r, w_b, w_i, w_d\)</span></td>
+</tr>
+<tr>
+<td><code>adaptive_weights</code></td>
+<td><code>--adaptive-weights</code></td>
+<td>off (<code>strategy</code> <code>rbw</code>, <code>alpha</code> 0.7, <code>eps</code> 1e-6, <code>initial_weights</code> [0.3, 0.4, 0.3])</td>
+<td><code>lrw</code> or <code>rbw</code>; replaces <span class="arithmatex">\(w_r, w_b, w_i\)</span>, never <span class="arithmatex">\(w_d\)</span></td>
+</tr>
+<tr>
+<td><code>loss_function</code></td>
+<td><code>--loss-function</code></td>
+<td><code>mse</code></td>
+<td>The reduction <span class="arithmatex">\(\ell\)</span>: <code>mse</code>, <code>mae</code> or <code>huber</code></td>
+</tr>
+<tr>
+<td><code>huber_delta</code></td>
+<td><code>--huber-delta</code></td>
+<td>1.0</td>
+<td>Threshold of the Huber function</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong><code>lrw</code></strong>: each physics weight is proportional to the inverse of the running mean of that term's gradient norm, <span class="arithmatex">\(w_k \propto 1 / (\bar g_k + \varepsilon)\)</span>. A term with zero gradient gets weight 0.</li>
+<li><strong><code>rbw</code></strong>: each physics weight is proportional to the running mean of that term's loss.</li>
+<li><strong><code>alpha</code></strong>: how much of the running mean is kept at each update. A lower value adapts faster.</li>
+<li>Adaptive weights sum to 1. The first step uses <code>initial_weights</code>.</li>
+</ul>
+<p><strong>Stopping and validation</strong></p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>early_stopping</code></td>
+<td><code>--early-stopping</code></td>
+<td><code>enabled</code> true, <code>patience</code> 100, <code>min_delta</code> 1e-7</td>
+<td>Stop when the validation loss has not improved by <code>min_delta</code> for <code>patience</code> epochs. A warning says so when it happens. In Python <code>early_stopping=False</code> switches it off</td>
+</tr>
+<tr>
+<td><code>validation_frequency</code></td>
+<td>none</td>
+<td>10</td>
+<td>Validate, log, check early stopping and checkpoint every N epochs</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Engine and normalisation</strong></p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Flag</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>derivatives</code></td>
+<td><code>--derivatives</code></td>
+<td><code>auto</code></td>
+<td><code>auto</code> takes the residual's derivatives from the compiled engine (the C++ kernel <code>pinnrl.native</code>, see <a href="../engine/">The native engine</a>) where it applies and from autograd elsewhere; <code>autograd</code> switches the engine off</td>
+</tr>
+<tr>
+<td><code>normalize</code></td>
+<td><code>--normalize</code></td>
+<td>off</td>
+<td>Network inputs mapped from the domain to <span class="arithmatex">\([-1, 1]\)</span>, outputs scaled by the <code>scales</code> of the equation's spec, loss terms in those units</td>
+</tr>
+<tr>
+<td><code>conditions</code></td>
+<td><code>--conditions</code></td>
+<td><code>loss</code></td>
+<td><code>built_in</code> puts the initial and boundary data into the network's output, below; <code>loss</code> keeps them as terms of the loss</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Where <code>normalize</code> helps with <code>lm</code></strong> (experiment D14: the 29 catalog problems with an exact solution, three seeds, 50 steps)</p>
+<table>
+<thead>
+<tr>
+<th>Domain</th>
+<th>Problems</th>
+<th>Error with <code>normalize</code> over error without (geometric mean)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The unit box: every side is <span class="arithmatex">\((0, 1)\)</span></td>
+<td>19</td>
+<td>0.39, and lower on all 19</td>
+</tr>
+<tr>
+<td>Any other</td>
+<td>10</td>
+<td>1.30, and 2.9 times higher on the KdV soliton on <span class="arithmatex">\((-15, 15)\)</span></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>On the unit box</strong>, pass <code>normalize=True</code>.</li>
+<li><strong>On a wide domain whose solution is narrow next to it</strong>, leave it off.</li>
+<li><strong>It stays off by default.</strong> The rule for switching it on was fixed before the runs, and it failed.</li>
+</ul>
+<p><strong>Conditions built into the network</strong> (<code>conditions: built_in</code>)</p>
+<p>A loss term holds the initial and boundary data approximately, at a weight that has to be chosen. Built in, they hold exactly:</p>
+<div class="arithmatex">\[
+u_\theta(x, t) = g(x, t) + d(x, t)\, N_\theta(x, t)
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(N_\theta\)</span></strong>: the network's output.</li>
+<li><strong><span class="arithmatex">\(g\)</span></strong>: a function that takes the data's values.</li>
+<li><strong><span class="arithmatex">\(d\)</span></strong>: a function that is zero where data are given, so <span class="arithmatex">\(N_\theta\)</span> cannot change them.</li>
+<li><strong><span class="arithmatex">\(\tau = (t - t_0)/(t_1 - t_0)\)</span></strong>, <strong><span class="arithmatex">\(\xi = (x - x_\text{lo})/(x_\text{hi} - x_\text{lo})\)</span></strong>: time and space scaled to <span class="arithmatex">\([0, 1]\)</span>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Data</th>
+<th><span class="arithmatex">\(g\)</span></th>
+<th><span class="arithmatex">\(d\)</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Initial condition <span class="arithmatex">\(u_0\)</span></td>
+<td><span class="arithmatex">\(u_0(x)\)</span></td>
+<td><span class="arithmatex">\(\tau\)</span></td>
+</tr>
+<tr>
+<td>Second order in time, with <span class="arithmatex">\(u_t(x, t_0) = v_0\)</span></td>
+<td><span class="arithmatex">\(u_0 + (t - t_0)\, v_0\)</span></td>
+<td><span class="arithmatex">\(\tau^2\)</span></td>
+</tr>
+<tr>
+<td>Dirichlet values <span class="arithmatex">\(b\)</span> on both sides, one space dimension</td>
+<td>plus <span class="arithmatex">\((1 - \xi)(b_\text{lo} - g_\text{lo}) + \xi\,(b_\text{hi} - g_\text{hi})\)</span></td>
+<td>times <span class="arithmatex">\(4\xi(1 - \xi)\)</span></td>
+</tr>
+<tr>
+<td>A Dirichlet value on one side (an inlet)</td>
+<td>plus <span class="arithmatex">\(b_\text{lo} - g_\text{lo}\)</span></td>
+<td>times <span class="arithmatex">\(\xi\)</span></td>
+</tr>
+</tbody>
+</table>
+<p>Periodic sides hold through the network's inputs, and <span class="arithmatex">\(g\)</span> and <span class="arithmatex">\(d\)</span> stay as they are:</p>
+<div class="arithmatex">\[
+N_\theta(x, t) \;\to\; N_\theta\big(\cos 2\pi\xi,\ \sin 2\pi\xi,\ t\big)
+\]</div>
+<ul>
+<li><strong>Periodic inputs</strong>: the network takes the cosine and the sine of a coordinate in place of the coordinate (Dong and Ni, 2021). Its output and every derivative then agree on the two faces, whatever the weights are.</li>
+<li><strong>Where</strong>: on every space axis, in any number of space dimensions, when the sides of every field are periodic.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">pde</span><span class="o">.</span><span class="n">build_trainer</span><span class="p">(</span><span class="s2">&quot;feedforward&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">small</span><span class="p">,</span> <span class="n">optimizer</span><span class="o">=</span><span class="s2">&quot;lm&quot;</span><span class="p">,</span> <span class="n">lm</span><span class="o">=</span><span class="n">solved</span><span class="p">,</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>                            <span class="n">conditions</span><span class="o">=</span><span class="s2">&quot;built_in&quot;</span><span class="p">,</span> <span class="o">**</span><span class="n">points</span><span class="p">)</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">built_in</span><span class="p">)</span>    <span class="c1"># {&#39;initial&#39;: True, &#39;sides&#39;: [(True, True)]}: what holds exactly, per field</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">trainer</span><span class="o">.</span><span class="n">train_steps</span><span class="p">(</span><span class="n">num_steps</span><span class="o">=</span><span class="mi">25</span><span class="p">,</span> <span class="n">resample_every</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;relative L2 error: </span><span class="si">{</span><span class="n">pde</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">)[</span><span class="s1">&#39;l2_error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># about 1e-09</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>pinnrl-train<span class="w"> </span>--pde<span class="w"> </span>heat<span class="w"> </span>--arch<span class="w"> </span>feedforward<span class="w"> </span>--conditions<span class="w"> </span>built_in
+</code></pre></div>
+<ol>
+<li>The loss terms of what is built in are dropped, and their weights with them.</li>
+<li>What stays in the loss: Neumann sides, and Dirichlet sides of a problem in two or more space dimensions.</li>
+<li>For a system the Dirichlet sides are decided per field: one field's can be built in while another's stay in the loss. Periodic inputs are shared by every field, so periodic sides are built in only when every field has them.</li>
+<li>The residual is differentiated by autograd. The compiled engine does not cover <span class="arithmatex">\(g + d\,N_\theta\)</span> yet.</li>
+<li>If the initial and boundary data disagree at a corner, the sides hold exactly, the initial line up to that difference, and a warning gives its size.</li>
+<li>An equation of third order in <span class="arithmatex">\(x\)</span> takes three conditions there (KdV: <span class="arithmatex">\(u\)</span> on the left, <span class="arithmatex">\(u\)</span> and <span class="arithmatex">\(u_x\)</span> on the right). With only two given, building them in is reported with a warning: in experiment D10 it made KdV 15 to 190 times less accurate.</li>
+<li>With periodic inputs the initial condition has to be periodic itself: <span class="arithmatex">\(g = u_0\)</span> is not changed. A warning gives the gap between its two faces when it is not.</li>
+<li><code>model={"periodic": [[column, lo, hi]]}</code> gives a network periodic inputs by hand, one entry per input column, with the conditions in the loss or built in. <code>trainer.model.periodic</code> holds what was set.</li>
+</ol>
+<p>On the catalogue's heat problem (a 2 × 24 network, 40 Levenberg–Marquardt steps) the error is 4.2e-05 against 2.1e-04 with the data in the loss (one seed), and a step is cheaper, since the data's rows are gone. In the D10 prototype the same form gains 9 to 40 times on heat under every optimizer tried.</p>
+<h2 id="python">Python<a class="headerlink" href="#python" title="Permanent link">&para;</a></h2>
+<p><code>PDETrainer</code> is the only training loop. The CLI, the dashboard, the notebooks and the benchmarks all use it.</p>
+<!-- doctest: skip -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pinnrl.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">PDETrainer</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">PDETrainer</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">pde</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="c1"># Epoch-based, with validation, early stopping, the LR schedule and run files:</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="n">history</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">num_epochs</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span> <span class="n">experiment_dir</span><span class="o">=</span><span class="s2">&quot;runs/my_run&quot;</span><span class="p">)</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="c1"># Step-based, for studies: fixed steps or a time budget, no I/O</span>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="n">out</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">train_steps</span><span class="p">(</span><span class="n">num_steps</span><span class="o">=</span><span class="mi">5000</span><span class="p">,</span> <span class="n">resample_every</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="nb">print</span><span class="p">(</span><span class="n">out</span><span class="p">[</span><span class="s2">&quot;steps&quot;</span><span class="p">],</span> <span class="n">out</span><span class="p">[</span><span class="s2">&quot;train_time_s&quot;</span><span class="p">],</span> <span class="n">out</span><span class="p">[</span><span class="s2">&quot;loss&quot;</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+</code></pre></div>
+<p>The two loops apply exactly the same update:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>train</code></th>
+<th><code>train_steps</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unit</td>
+<td>epochs</td>
+<td>steps, or a time budget (<code>time_budget_s</code>)</td>
+</tr>
+<tr>
+<td>Validation, early stopping, schedule, warm-up</td>
+<td>yes</td>
+<td>no</td>
+</tr>
+<tr>
+<td>Run files</td>
+<td>yes, with <code>experiment_dir</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>Sampler</td>
+<td>the configured one</td>
+<td>the configured one, or <code>sample_fn(model, progress) -&gt; (x, t)</code></td>
+</tr>
+<tr>
+<td>Evaluation along the way</td>
+<td>every <code>validation_frequency</code> epochs</td>
+<td><code>checkpoints</code> and <code>on_checkpoint</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Each <code>train()</code> call plans its own schedule: the learning rate restarts from <code>training.learning_rate</code>, and the cosine period and the <code>adam_lbfgs</code> switch epoch follow that call's <code>num_epochs</code>.</li>
+<li><code>trainer.history</code> holds per-epoch entries, including <code>loss_weights</code> when adaptive weighting is on.</li>
+</ul>
+<h3 id="time-marching">Time-marching<a class="headerlink" href="#time-marching" title="Permanent link">&para;</a></h3>
+<p>A network trained on the whole time span at once can settle on a wrong solution with a small residual: a trivial solution close to the initial condition, or a smoothed-out sharp transition. <code>train_windows</code> trains on a growing time window <span class="arithmatex">\([t_0, c_k]\)</span> instead, where the last cutoff <span class="arithmatex">\(c_k\)</span> is the end of the time domain.</p>
+<!-- doctest: skip -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">cutoffs</span> <span class="o">=</span> <span class="p">[</span><span class="mf">2.5</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">]</span>                         <span class="c1"># the last one is the end of the time domain</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">out</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">train_windows</span><span class="p">(</span><span class="n">cutoffs</span><span class="p">,</span> <span class="n">steps_per_window</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span> <span class="n">resample_every</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">lbfgs_steps</span><span class="o">=</span><span class="mi">500</span><span class="p">)</span>
+</code></pre></div>
+<ol>
+<li>For each cutoff, it sets <code>pde.time_cutoff</code>, which restricts the collocation samplers, the observations and the sensor records to the window.</li>
+<li>It trains <code>steps_per_window</code> steps. The network and the identified unknowns carry over to the next window.</li>
+<li>After the last window it resets <code>pde.time_cutoff</code>.</li>
+<li>With <code>lbfgs_steps &gt; 0</code> it finishes with that many L-BFGS steps on the whole span.</li>
+</ol>
+<p>Experiment <a href="../benchmarks/">H04</a> measures what it buys on the systems where one-shot training fails.</p>
+<h3 id="marching-in-windows">Marching in windows<a class="headerlink" href="#marching-in-windows" title="Permanent link">&para;</a></h3>
+<p><code>march</code> solves a problem window by window in time, each window with a new network:</p>
+<div class="arithmatex">\[
+u_k(x, t) = u_{k-1}(x, t_k) + \frac{t - t_k}{t_{k+1} - t_k}\, N_k(x, t), \qquad t \in [t_k, t_{k+1}]
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(t_0 &lt; \dots &lt; t_K\)</span></strong>: the edges of the windows.</li>
+<li><strong><span class="arithmatex">\(N_k\)</span></strong>: the network of window <span class="arithmatex">\(k\)</span>, trained by <code>lm</code> on the residual and boundary rows of that window alone.</li>
+<li><strong><span class="arithmatex">\(u_{k-1}(x, t_k)\)</span></strong>: what the window before hands over, its solution at its last time. It is built into the output (<code>conditions="built_in"</code>), so the start of a window holds exactly and is not a term of the loss. Window 0 starts from the problem's initial condition.</li>
+<li><strong>The hand-over in one space dimension</strong>: a cubic spline through <span class="arithmatex">\(u_{k-1}(\cdot, t_k)\)</span> on <code>nodes</code> points, so a window costs the same whatever its number.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pinnrl</span><span class="w"> </span><span class="kn">import</span> <span class="n">CustomPDE</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">front</span> <span class="o">=</span> <span class="n">CustomPDE</span><span class="p">(</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>    <span class="s2">&quot;u_t - u_xx - u*(1 - u)*(u - a)&quot;</span><span class="p">,</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>    <span class="n">domain</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">60.0</span><span class="p">),</span> <span class="s2">&quot;t&quot;</span><span class="p">:</span> <span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">40.0</span><span class="p">)},</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>    <span class="n">parameters</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;a&quot;</span><span class="p">:</span> <span class="mf">0.25</span><span class="p">,</span> <span class="s2">&quot;x0&quot;</span><span class="p">:</span> <span class="mf">20.0</span><span class="p">,</span> <span class="s2">&quot;c&quot;</span><span class="p">:</span> <span class="mf">0.5</span> <span class="o">/</span> <span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mi">2</span><span class="p">)},</span>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>    <span class="n">initial_condition</span><span class="o">=</span><span class="s2">&quot;1/(1 + exp((x - x0)/sqrt(2)))&quot;</span><span class="p">,</span>
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>    <span class="n">boundary_conditions</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;dirichlet&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;type&quot;</span><span class="p">:</span> <span class="s2">&quot;exact&quot;</span><span class="p">}},</span>
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>    <span class="n">exact_solution</span><span class="o">=</span><span class="s2">&quot;1/(1 + exp((x - x0 - c*t)/sqrt(2)))&quot;</span><span class="p">,</span>
+<a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;Nagumo front&quot;</span><span class="p">,</span>
+<a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="p">)</span>
+<a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a><span class="n">solution</span> <span class="o">=</span> <span class="n">front</span><span class="o">.</span><span class="n">march</span><span class="p">(</span><span class="n">windows</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">steps</span><span class="o">=</span><span class="mi">25</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;hidden_dims&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">16</span><span class="p">,</span> <span class="mi">16</span><span class="p">]},</span> <span class="n">points</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">say</span><span class="o">=</span><span class="nb">print</span><span class="p">)</span>
+<a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a>
+<a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a><span class="nb">print</span><span class="p">(</span><span class="n">solution</span><span class="o">.</span><span class="n">edges</span><span class="p">)</span>                                        <span class="c1"># [0.0, 10.0, 20.0, 30.0, 40.0]</span>
+<a id="__codelineno-9-19" name="__codelineno-9-19" href="#__codelineno-9-19"></a><span class="nb">print</span><span class="p">([</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">&#39;error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">solution</span><span class="o">.</span><span class="n">history</span><span class="p">])</span>   <span class="c1"># the error in each window</span>
+<a id="__codelineno-9-20" name="__codelineno-9-20" href="#__codelineno-9-20"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">front</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">solution</span><span class="p">)[</span><span class="s1">&#39;l2_error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>         <span class="c1"># the error over the whole time domain</span>
+<a id="__codelineno-9-21" name="__codelineno-9-21" href="#__codelineno-9-21"></a><span class="nb">print</span><span class="p">(</span><span class="n">solution</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">([[</span><span class="mf">25.0</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">25.0</span><span class="p">,</span> <span class="mf">30.0</span><span class="p">]])))</span>  <span class="c1"># the field at two points (x, t)</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>Meaning</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>windows</code></td>
+<td>The number of equal windows, or the edges <code>[t_0, ..., t_K]</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>steps</code></td>
+<td>Levenberg–Marquardt steps per window</td>
+<td></td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td>The network of a window, as in <code>build_trainer(model=...)</code></td>
+<td>3 × 32 <code>tanh</code></td>
+</tr>
+<tr>
+<td><code>points</code></td>
+<td>Residual points per step, drawn again every 5 steps; a quarter as many on the boundary</td>
+<td>2000</td>
+</tr>
+<tr>
+<td><code>nodes</code></td>
+<td>Nodes of the hand-over spline</td>
+<td>4001</td>
+</tr>
+<tr>
+<td><code>seed</code>, <code>say</code></td>
+<td>The random seed; a function called with one line of text per window</td>
+<td>0, silent</td>
+</tr>
+</tbody>
+</table>
+<p>What it returns, a <code>Marched</code>:</p>
+<ul>
+<li><strong><code>solution(points)</code></strong>: the field at points <code>(x, t)</code>, each point sent to its window. It stands where a network does: <code>pde.validate(solution)</code> and <code>pde.compute_residual(solution, x, t)</code> work.</li>
+<li><strong><code>solution.edges</code>, <code>solution.models</code>, <code>solution.problems</code></strong>: the edges, and the network and the problem of each window. <code>error_fit(solution.problems[k], solution.models[k])</code> measures window <span class="arithmatex">\(k\)</span>.</li>
+<li><strong><code>solution.history</code></strong>: per window its <code>loss</code> at the last step, its <code>seconds</code>, and its <code>error</code> against the exact solution where the problem has one.</li>
+</ul>
+<p>When to use it, from experiment <a href="https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D11_excitable_media">D11</a>:</p>
+<ol>
+<li><strong>On a travelling pulse one network fails and marching follows it.</strong> One 3 × 32 network over the whole domain of the Hodgkin–Huxley cable equation has an error of 0.97; nine windows of 150 steps give the potential to 0.1 to 0.3 % (three seeds).</li>
+<li><strong>A window must be trained to the end.</strong> Its error is the start of every window after it. At 40 steps a window the FitzHugh–Nagumo pulse dies; at 150 it lives. <code>march</code> does not test for this: look at <code>history</code>.</li>
+<li><strong>Where one network works, do not march.</strong> On the Nagumo front one network reaches 1.5e-04 and ten windows 3.8e-03.</li>
+<li><strong>It is not a faster solver.</strong> The classical reference for the cable takes about 1 s and the march about 20 minutes.</li>
+</ol>
+<p>Limits, each raised as an error with its reason:</p>
+<ul>
+<li><strong>Forward problems of first order in time</strong> on a <code>CustomPDE</code> with an initial condition. No trainable parameters, records or parametric axes.</li>
+<li><strong>One space dimension</strong>: no derivative of order four or more in <span class="arithmatex">\(x\)</span> (the spline's fourth derivative is zero). On <span class="arithmatex">\(u_t + u_{xxx} = 0\)</span> marching ran and did not help.</li>
+<li><strong>Two or more space dimensions</strong>: there is no spline. A window takes the network before it as its start, so a window costs more the later it is (2.7 times from the first to the fourth on the heat equation in 2-D).</li>
+</ul>
+<p><code>train_windows</code> above is another method: one network on a growing time span. The parts of <code>march</code> are published: windows in time (Wight and Zhao, 2020; Krishnapriyan et al., 2021; Penwarden et al., 2023), the start of a window built into the network (Roy and Castonguay, 2024), and the same recipe with random-feature networks for stiff ordinary differential equations (Fabiani et al., 2022, arXiv 2203.05337).</p>
+<h3 id="restarts">Restarts<a class="headerlink" href="#restarts" title="Permanent link">&para;</a></h3>
+<p>A network that identifies an unknown function from sensor records can fail in ways the loss curve does not show. <code>pinnrl.training.train_with_restarts</code> retrains from a new seed until the fit passes a test it can run without knowing the truth:</p>
+<div class="arithmatex">\[
+\chi^2 = \sum_{k} \left(\frac{H_k[u_\theta] - y_k}{\sigma_k}\right)^2 \le \chi^2_{\text{level}}(n)
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(y_k\)</span>, <span class="arithmatex">\(\sigma_k\)</span></strong>: a sensor record and its noise standard deviation.</li>
+<li><strong><span class="arithmatex">\(H_k[u_\theta]\)</span></strong>: what the sensor would read on the trained network.</li>
+<li><strong><span class="arithmatex">\(\chi^2_{\text{level}}(n)\)</span></strong>: the <code>level</code> quantile of the chi-square distribution for <span class="arithmatex">\(n\)</span> records.</li>
+</ul>
+<p>Steps:</p>
+<ol>
+<li>Seed, build a trainer with <code>make_trainer(seed)</code>, and run <code>train(trainer)</code>.</li>
+<li>Compute the sensor misfit with <code>pde.sensor_misfit(trainer.model, level)</code>.</li>
+<li>If it passes, stop. Otherwise start again from <code>seed + 1</code>.</li>
+<li>After <code>attempts</code> runs, return the run with the lowest <span class="arithmatex">\(\chi^2\)</span>; <code>result.accepted</code> says whether it passed.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>attempts</code></td>
+<td>3</td>
+<td>The most runs to train</td>
+</tr>
+<tr>
+<td><code>level</code></td>
+<td>0.999</td>
+<td>The chi-square quantile a run must stay under</td>
+</tr>
+<tr>
+<td><code>seed</code></td>
+<td>0</td>
+<td>The first seed; attempt <span class="arithmatex">\(k\)</span> uses <code>seed + k</code></td>
+</tr>
+</tbody>
+</table>
+<p>In J06, 22 of 36 runs collapsed to a constant fouling or stuck at a bound. In J07b, one closure in three left the basin its start had put it in. The misfit test caught every one of those failures. See <a href="../process_twins/">Process twins</a>.</p>
+<h3 id="reloading-a-run">Reloading a run<a class="headerlink" href="#reloading-a-run" title="Permanent link">&para;</a></h3>
+<p>To reload a finished CLI or dashboard run:</p>
+<!-- doctest: skip -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pinnrl.training.train</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_run</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">pde</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">config</span> <span class="o">=</span> <span class="n">load_run</span><span class="p">(</span><span class="s2">&quot;runs/20261023_120000_Burgers Equation_fourier_no_rl&quot;</span><span class="p">)</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">pde</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">model</span><span class="p">)[</span><span class="s2">&quot;l2_error&quot;</span><span class="p">])</span>
+</code></pre></div>
+<h2 id="measuring-the-error-without-the-exact-solution">Measuring the error without the exact solution<a class="headerlink" href="#measuring-the-error-without-the-exact-solution" title="Permanent link">&para;</a></h2>
+<p>A small residual does not say how large the error is. <code>error_map</code> measures the error itself, by a coarse classical solve:</p>
+<div class="arithmatex">\[
+e = u_\theta - u, \qquad \mathcal{L}\, e = r, \qquad \mathcal{L} = \sum_a c_a(x, t)\, \partial^a, \quad c_a = \frac{\partial f}{\partial(\partial^a u)}\bigg|_{u_\theta}
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(e\)</span></strong>: the error of the network <span class="arithmatex">\(u_\theta\)</span> against the unknown solution <span class="arithmatex">\(u\)</span>.</li>
+<li><strong><span class="arithmatex">\(r\)</span></strong>: the residual of <span class="arithmatex">\(u_\theta\)</span> in the equation <span class="arithmatex">\(f = 0\)</span>, exact by automatic differentiation.</li>
+<li><strong><span class="arithmatex">\(\mathcal{L}\)</span></strong>: the equation linearized about <span class="arithmatex">\(u_\theta\)</span>. Its coefficients <span class="arithmatex">\(c_a\)</span> are the derivatives of the formula <span class="arithmatex">\(f\)</span> with respect to each derivative of <span class="arithmatex">\(u\)</span> it uses, taken at the network. No code per equation.</li>
+<li><strong>The data of <span class="arithmatex">\(e\)</span></strong>: <span class="arithmatex">\(u_\theta\)</span> minus the given values on the initial line and the sides. On periodic sides, the network's own jump from one end to the other.</li>
+<li><strong>The solve</strong>: second-order finite differences on <span class="arithmatex">\(n \times n\)</span> cells, the trapezoid rule in time, one sparse system. It is linear even when the equation is not.</li>
+<li><strong>The check</strong>: the same solve on <span class="arithmatex">\(n/2\)</span> cells. <code>spread</code> is the difference of the two over the size of the error; the map is <code>trusted</code> under 0.5.</li>
+<li><strong>Measured again</strong>: the corrected field <span class="arithmatex">\(u_\theta - e\)</span> is put back into the equation, with the differences of <span class="arithmatex">\(e\)</span> the solve used, and measured the same way. <code>again</code> is the size of that second error over the first: zero for a linear equation, of second order in the error for a nonlinear one.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pinnrl.analysis</span><span class="w"> </span><span class="kn">import</span> <span class="n">error_map</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">pde</span><span class="o">.</span><span class="n">build_trainer</span><span class="p">(</span><span class="s2">&quot;feedforward&quot;</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">small</span><span class="p">,</span> <span class="n">optimizer</span><span class="o">=</span><span class="s2">&quot;lm&quot;</span><span class="p">,</span> <span class="o">**</span><span class="n">points</span><span class="p">)</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">trainer</span><span class="o">.</span><span class="n">train_steps</span><span class="p">(</span><span class="n">num_steps</span><span class="o">=</span><span class="mi">15</span><span class="p">,</span> <span class="n">resample_every</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="n">measured</span> <span class="o">=</span> <span class="n">error_map</span><span class="p">(</span><span class="n">pde</span><span class="p">,</span> <span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">64</span><span class="p">)</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;measured </span><span class="si">{</span><span class="n">measured</span><span class="o">.</span><span class="n">relative_error</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">, spread </span><span class="si">{</span><span class="n">measured</span><span class="o">.</span><span class="n">spread</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">, trusted </span><span class="si">{</span><span class="n">measured</span><span class="o">.</span><span class="n">trusted</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;true     </span><span class="si">{</span><span class="n">pde</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">)[</span><span class="s1">&#39;l2_error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># the heat problem has an exact solution</span>
+</code></pre></div>
+<ol>
+<li><code>measured.error</code> is the map on the nodes, one array per field (time first); <code>measured.corrected</code> is the network with it taken off.</li>
+<li>Measured against the true error on problems that have an exact solution (3 × 32 networks at several stages of training): within 1 % on heat, with the data in the loss or built in, on a pair of coupled reaction–diffusion equations and on advection–diffusion with periodic sides, at <span class="arithmatex">\(n = 64\)</span>; within 6 % on a travelling Burgers front at <span class="arithmatex">\(n = 128\)</span>. At <span class="arithmatex">\(n = 64\)</span> the front is not resolved, and <code>trusted</code> is <code>False</code>.</li>
+<li>It takes about 2 s at <span class="arithmatex">\(n = 64\)</span> and 6 to 9 s at <span class="arithmatex">\(n = 128\)</span> on one core, both grids included.</li>
+<li>For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large. <code>measured.again</code> says which: on a travelling Burgers front it is about 1.5 times the relative error, and on a Nagumo front that one network had not yet found (true error 0.44, measured 1.0, <code>spread</code> 0.06) it is 0.33. <code>trusted</code> does not use it (<code>again=False</code> skips it; it adds about half of the time). The rule <code>spread &lt; 0.5 and again &lt; 0.1</code> was stated and then tested on 144 maps of four nonlinear problems (<a href="https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates">D13</a>): it removed all 34 false trusts, every one on the Nagumo front, and refused 33 of the 77 maps that were right, most of them on the porous-medium equation, where <code>again</code> reads 0.14 to 0.27 with the map within 9 %. So read <code>again</code> yourself: every false trust of that test had it at 0.33 or more, and 73 of the 77 good maps under 0.3.</li>
+<li>It covers problems in one space dimension and time, of first order in time and up to second order in space, any number of fields, with an initial condition and, per field, Dirichlet values on both sides or periodic sides. Others raise <code>NotImplementedError</code>.</li>
+<li>The defect equation solved by finite differences after training is in Krasowski et al., <em>Building Trust in PINNs: Error Estimation through Finite Difference Methods</em> (2026, <a href="https://arxiv.org/abs/2603.15526">arXiv:2603.15526</a>), for linear equations with the data built in. Here the equation is linearized about the network, so nonlinear equations and systems are covered, the data's misfit enters as data, and a second grid checks the result.</li>
+</ol>
+<p><strong>Without a grid</strong> (<code>error_fit</code>)</p>
+<p>The same equation, solved by least squares in a basis of random features in place of a grid:</p>
+<div class="arithmatex">\[
+u = u_\theta + \sum_k c_k \phi_k, \qquad c = \arg\min_c \lVert r + J c \rVert^2, \qquad e = -\sum_k c_k \phi_k, \qquad \text{left} = \frac{\lVert r' + J' c \rVert}{\lVert r' \rVert}
+\]</div>
+<ul>
+<li><strong><span class="arithmatex">\(\phi_k\)</span></strong>: <span class="arithmatex">\(\tanh(w_k \cdot s + b_k)\)</span>, with <span class="arithmatex">\(s\)</span> the point scaled to <span class="arithmatex">\([-1, 1]\)</span> in each direction and <span class="arithmatex">\(w_k\)</span>, <span class="arithmatex">\(b_k\)</span> drawn once, uniform in <span class="arithmatex">\([-\text{scale}, \text{scale}]\)</span>. 800 of them by default.</li>
+<li><strong><span class="arithmatex">\(r\)</span></strong>: the rows of the loss at the network: the equation's residual and the misfit on the boundary, the initial line and the observations.</li>
+<li><strong><span class="arithmatex">\(J\)</span></strong>: <span class="arithmatex">\(\partial r / \partial c\)</span> at <span class="arithmatex">\(c = 0\)</span>: the equation linearized about the network, applied to each feature, with the same conditions. No code per equation.</li>
+<li><strong><code>left</code></strong>: the share of the rows the correction leaves, on rows <span class="arithmatex">\(r'\)</span>, <span class="arithmatex">\(J'\)</span> it was not fitted to. It is about the share of the error that is missed.</li>
+<li><strong>scale</strong>: 1, 2 and 4 are tried and the one with the smallest <code>left</code> is kept.</li>
+</ul>
+<p>Two additions, for a network with a front and for an equation that hardly determines its error:</p>
+<div class="arithmatex">\[
+\phi_k = \tanh\big(w_k \cdot s + v_k \cdot u_\theta(s) + b_k\big), \qquad \text{moved} = \frac{\lVert e - e' \rVert}{\lVert e \rVert}
+\]</div>
+<ul>
+<li><strong>Features of the output</strong>: when the first fit is not trusted, a second one lets half of the features take the network's output too (<span class="arithmatex">\(v_k\)</span> drawn as <span class="arithmatex">\(w_k\)</span>), with half as many features again and on twice the points. The error of a front that is out of place by <span class="arithmatex">\(\delta\)</span> is <span class="arithmatex">\(\delta\,u_x\)</span>: thin in <span class="arithmatex">\(s\)</span>, smooth in <span class="arithmatex">\((s, u_\theta)\)</span>.</li>
+<li><strong><span class="arithmatex">\(e'\)</span></strong>: the measured error with the ten times weakest directions of the solve dropped (singular values under <span class="arithmatex">\(10^{-9}\)</span> of the largest in place of <span class="arithmatex">\(10^{-10}\)</span>).</li>
+<li><strong><code>moved</code></strong>: the share of <span class="arithmatex">\(e\)</span> that hangs on those directions. Large where a big error costs little residual, as the place of a soliton does.</li>
+<li><strong><code>trusted</code></strong>: <code>left</code> and <code>moved</code> are both under 0.1.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pinnrl.analysis</span><span class="w"> </span><span class="kn">import</span> <span class="n">error_fit</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">fit</span> <span class="o">=</span> <span class="n">error_fit</span><span class="p">(</span><span class="n">pde</span><span class="p">,</span> <span class="n">trainer</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;measured </span><span class="si">{</span><span class="n">fit</span><span class="o">.</span><span class="n">relative_error</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">, left </span><span class="si">{</span><span class="n">fit</span><span class="o">.</span><span class="n">left</span><span class="si">:</span><span class="s2">.0e</span><span class="si">}</span><span class="s2">, trusted </span><span class="si">{</span><span class="n">fit</span><span class="o">.</span><span class="n">trusted</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>   <span class="c1"># the same size as the map&#39;s</span>
+</code></pre></div>
+<ol>
+<li><code>fit.error</code> is the error on <code>fit.points</code>; <code>fit.at(points)</code> gives it anywhere and <code>fit.corrected(points)</code> is the network with it taken off.</li>
+<li>
+<p>Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of <code>lm</code>, errors from 4e-06 to 0.3): 21 fits are trusted.</p>
+<table>
+<thead>
+<tr>
+<th>Fit</th>
+<th>Trusted</th>
+<th>Worst miss, <span class="arithmatex">\(\lVert e - e_\text{true} \rVert / \lVert e_\text{true} \rVert\)</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First, features of the point</td>
+<td>18</td>
+<td>1.4 %</td>
+</tr>
+<tr>
+<td>Second, features of the output too</td>
+<td>3 more: <code>burgers_travelling_wave</code>, <code>sine_gordon</code>, <code>hjb_linear_quadratic</code></td>
+<td>2 %, 0.1 %, 6.5 %</td>
+</tr>
+</tbody>
+</table>
+<p>The 18 include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %. The two tolerances of 0.1 were set on these 29 problems, so the count is in sample.
+3. The other 8 are not trusted:</p>
+<table>
+<thead>
+<tr>
+<th>Why</th>
+<th>Problems</th>
+<th><code>left</code></th>
+<th><code>moved</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The place of a soliton costs little residual</td>
+<td><code>kdv_soliton</code>, <code>kdv_two_parameter</code></td>
+<td>0.075</td>
+<td>0.34 to 1.7</td>
+</tr>
+<tr>
+<td>A front the features still do not resolve</td>
+<td><code>porous_medium</code></td>
+<td>0.29</td>
+<td>0.08</td>
+</tr>
+<tr>
+<td>Three or more space dimensions</td>
+<td><code>heat_3d</code>, <code>poisson_4d</code>, <code>heat_5d</code></td>
+<td>0.31 to 0.81</td>
+<td>0</td>
+</tr>
+<tr>
+<td>A pressure fixed up to a constant</td>
+<td><code>stokes_2d</code></td>
+<td>0.21</td>
+<td>1.6</td>
+</tr>
+<tr>
+<td>A network still at its start (error 1.0)</td>
+<td><code>logistic</code></td>
+<td>0.28</td>
+<td>0.09</td>
+</tr>
+</tbody>
+</table>
+<p>Without <code>moved</code> the KdV soliton would pass: its <code>left</code> is 0.075 and its measured error is 2.1 times the true one.
+4. The first fit takes 2 to 10 s on one core; the second, made only when the first is not trusted, 3 to 6 times as long (<code>output_features=False</code> skips it). It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
+5. For a nonlinear equation both <code>error_fit</code> and <code>error_map</code> are of first order in the error: at an error of order 1 the measurement says that it is large, not how large.
+6. On models this package did not train (experiment D13: fitted to samples of the solution, trained on a wrong coefficient, 4 × 128, two space dimensions), at a true error of 3 % or less: 107 of 107 measurements trusted, the worst 4.2 % off. <code>trusted</code> is known to be wrong in three places:</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A true error of 0.2 to 0.3 on a shock or on sine-Gordon</td>
+<td>Trusted and 40 % high. <code>left</code> and <code>moved</code> check the linear solve, not whether the error is small enough for it (point 5)</td>
+</tr>
+<tr>
+<td>ReLU networks, and a grid solution drawn through its nodes</td>
+<td>Trusted and up to 190 times off. Their second derivative is not that of a smooth function. <code>fit.jumps</code> (and <code>measured.jumps</code>) reads about 1 on such a model and under 0.004 on a smooth one: along straight lines it compares the change of a derivative with the integral of the next</td>
+</tr>
+<tr>
+<td>Some single-precision models</td>
+<td><code>moved</code> reads exactly 0: rounding leaves no singular value under the cut, so the check is off</td>
+</tr>
+</tbody>
+</table>
+<p>It also refuses where it need not, or reads high: a shock thinner than the features at small errors, and some networks with Fourier features.
+7. A second measurement, <code>fit.again</code>, was tested as the rule on those models: trusted when <code>again</code> and <code>moved</code> are under 0.1. It removed every false trust but the two of the ReLU network (9 of 11) and every trusted measurement that was 10 to 25 % off, and refused 19 sizes that were within 10 % (8 before). The rule had been fixed with "no false trust" as its pass mark, so it failed and <code>trusted</code> is unchanged. The rule with <code>jumps</code> added is under test on models not seen before.
+8. The method is of a published kind. Measuring a network's error from its residual: Ainsworth and Dong (2021, <em>SIAM J. Sci. Comput.</em> 43), by a second network for the error; Hillebrecht and Unger (2022, <a href="https://arxiv.org/abs/2210.03426">arXiv:2210.03426</a>), as a certified bound. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, <em>J. Comput. Phys.</em> 504) and of multi-level networks (Aldirany et al., 2024, <em>Comput. Methods Appl. Mech. Engrg.</em> 419); a linear solve over random features is the random feature method (Chen et al., 2022, <em>J. Mach. Learn.</em> 1). Features of the network's output appear, as local functions, in the correctors of Dang, Wang and Jiang (2024, <a href="https://arxiv.org/abs/2408.17225">arXiv:2408.17225</a>) and of Weng, Mao and Shen (2025, <a href="https://arxiv.org/abs/2502.17203">arXiv:2502.17203</a>). <code>moved</code> is the quantity of the quasi-optimality rule for choosing a truncation (Bauer and Reiß, <a href="https://arxiv.org/abs/0710.1045">arXiv:0710.1045</a>). Here they are one solve, used as a measurement, with <code>left</code> and <code>moved</code> deciding whether to believe it.</p>
+</li>
+</ol>
+<h2 id="choosing-settings">Choosing settings<a class="headerlink" href="#choosing-settings" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Start with <code>feedforward</code> or <code>fourier</code>, Adam at 1e-3, and uniform sampling.</li>
+<li>Change one thing at a time.</li>
+<li>Watch each loss term, not only the total. Badly scaled terms are the most common silent failure: the boundary or initial loss stalls while the residual drops.</li>
+<li>If that happens, try <code>--adaptive-weights lrw</code>, or raise <code>loss_weights.boundary</code> and <code>loss_weights.initial</code>.</li>
+<li>On smooth problems, try <code>adam_lbfgs</code>. It usually improves the last digit. It rarely rescues a run that Adam got wrong.
+   For a small network and an error below 1e-5, use <code>lm</code> or <code>filter</code>: they reach in a minute what Adam then L-BFGS do not reach at all.
+   With <code>lm</code> on a unit-box domain, add <code>normalize=True</code>: 2.6 times lower error on average (<a href="#options-and-defaults">where it helps</a>).</li>
+<li>On problems with sharp features, compare <code>residual_based</code> against <code>uniform</code> at the same budget (see <a href="../benchmarks/">Benchmarks</a>). Do not assume it helps.</li>
+<li>For an inverse run, set <code>weight_decay=0</code> and <code>gradient_clipping=0</code> first (see <a href="../inverse_problems/#regularisation-defaults-for-inverse-runs">Inverse problems</a>).</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+        <script src="../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
