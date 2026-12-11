@@ -37,8 +37,8 @@ The package is free and open source, and it has to be easy before it is anything
 | 1 | A misspelt name was ignored | `inital_condition=` built a problem without an initial condition; `lr=1e-4` trained at the default rate; `"fourrier"` built another network | Done: refused, with the name meant |
 | 2 | A wrong form gave a Python error from inside; an `=` in an equation, `uxx`, an unknown function gave no hint | `'float' object is not iterable`, `invalid syntax` | Done: each says what to write |
 | 3 | Early stopping ended a run in silence | Stopped at epoch 181 of 3,000 with an error of 6.7 % | Done: a warning |
-| 4 | The first example is slow and mediocre | README: 150 s without output for an error of 0.7 to 1.4 %, on a network of 1.3 million weights that the compiled step does not cover | Next |
-| 5 | The packaged defaults | 7 × 128 with layer normalization at a rate of 5e-3: 6.7 % where the `lm` recipe gives 1e-05 | Next: defaults that follow the optimizer |
+| 4 | The first example is slow and mediocre | README: 150 s without output for an error of 0.7 to 1.4 %, on a network of 1.3 million weights that the compiled step does not cover | Done: three lines after the problem, 5e-05 to 1e-04 in 50 steps of `lm`; install and this example open the README |
+| 5 | The packaged defaults | 7 × 128 with layer normalization at a rate of 5e-3: 6.7 % where the `lm` recipe gives 1e-05. `build_trainer(optimizer="lm")` alone did not end its first step | Done for `lm` and `filter`: a 3 × 32 network and the recipe's points. Next: scaled inputs by default, once measured on the catalog; the Adam defaults |
 | 6 | The first command | `pinnrl-train --pde burgers --arch fourier --epochs 2000`: an estimate of 16 minutes, a loss of 9.8e+05 at epoch 2 | Next |
 | 7 | The inverse pages disagree | One example keeps the weight decay and clipping that the other page says an inverse run must switch off | Next |
 | 8 | No runnable example of an uncertainty | The function is named and its result is a raw record of tensors | Next |

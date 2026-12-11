@@ -125,7 +125,9 @@ print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.1e}")   # a
 1. It works for any equation of the package, with no code per equation (`pinnrl.training.least_squares.Linearization` gives $r$ and $J$ for your own optimizer).
 2. It needs `loss_function: mse` and fixed loss weights (no adaptive weighting), each row at one point, and derivatives up to order 4.
 3. It runs in float64 by default (`precision: auto`). In float32 the error stops near 1e-4.
-4. A step costs the square of the number of weights, or of rows if fewer. Use networks of a few thousand weights: 3 × 32, not 6 × 256. The default `feedforward` entry is 7 × 128, about 100,000 weights: pass `model={"hidden_dims": [32, 32, 32]}`. Above 20,000 weights the optimizer warns; the filter refuses above 8,000.
+4. A step costs the square of the number of weights, or of rows if fewer. Use networks of a few thousand weights: 3 × 32, not 6 × 256. Above 20,000 weights the optimizer warns; the filter refuses above 8,000.
+
+    - **Defaults**: `pde.build_trainer(optimizer="lm")` alone takes the network and the points written out above, and `optimizer="filter"` the same network with batches of 48 (the `least_squares:` block of `config.yaml`). Whatever the call names is kept, and so is another architecture, with its own packaged size.
 5. There is no learning rate and no schedule. Keep each batch for a few steps (`resample_every`).
 
 The same algorithm as a prototype in plain PyTorch ([experiment D10](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D10_least_squares_optimizer)) reaches, on one core in 60 s, errors 120 times (heat) and 220 times (KdV) below Adam then L-BFGS, and 3 times below on Burgers, where the front sets the error. The packaged optimizer takes the same steps; it has not been timed against the prototype yet.

@@ -75,11 +75,21 @@ The long-term goal is **digital twins**: models of one piece of process equipmen
 
 ```bash
 pip install pinnrl
-pinnrl-train --pde burgers --arch fourier --epochs 2000
-pinnrl-dashboard
 ```
 
-The three lines install the package (Python 3.10–3.13), train a PINN on the Burgers equation into `./runs/`, and open a browser app to inspect the run. See [Getting started](getting_started.md).
+```python
+from pinnrl import CustomPDE
+
+pde = CustomPDE("u_t - alpha*u_xx", domain={"x": (0, 1), "t": (0, 1)}, parameters={"alpha": 0.1},
+                initial_condition="sin(pi*x)", boundary_conditions={"dirichlet": 0.0},
+                exact_solution="exp(-alpha*pi^2*t)*sin(pi*x)")
+trainer = pde.build_trainer(optimizer="lm")            # Levenberg–Marquardt, a 3 × 32 network
+trainer.train_steps(num_steps=50, resample_every=5)
+print(pde.validate(trainer.model)["l2_error"])         # 5e-05 to 1e-04, by the seed
+```
+
+- **Python**: 3.10 or newer.
+- **The command line** (`pinnrl-train`) and the browser app that inspects its runs (`pinnrl-dashboard`) are in [Getting started](getting_started.md).
 
 ## Origins
 

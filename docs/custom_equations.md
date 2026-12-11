@@ -23,11 +23,9 @@ pde = CustomPDE(
     boundary_conditions={"dirichlet": {"value": 0.0}},
     exact_solution="exp(-alpha*pi^2*t)*sin(pi*x)",   # optional, enables validate()
 )
-trainer = pde.build_trainer("fourier", num_epochs=150, num_collocation_points=1024,
-                            batch_size=1024, learning_rate=2e-3,
-                            early_stopping={"enabled": False})
-trainer.train(progress=False)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")
+trainer = pde.build_trainer(optimizer="lm")            # Levenberg–Marquardt, a 3 × 32 network
+trainer.train_steps(num_steps=50, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")   # 5e-05 to 1e-04
 ```
 
 `CustomPDE`:
@@ -37,8 +35,9 @@ print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")
 
 `build_trainer` returns a `PDETrainer`:
 
-- **First argument**: an architecture of the packaged defaults (`config.yaml`).
+- **First argument**: an architecture of the packaged defaults (`config.yaml`). Left out, it is `fourier`, or `feedforward` at 3 × 32 with the optimizers `lm` and `filter`.
 - **Keyword arguments**: override keys of the `training` block (`num_epochs`, `batch_size`, `num_collocation_points`, `num_boundary_points`, `num_initial_points`, `learning_rate`, `weight_decay`, `optimizer`, `loss_weights`, `mode`, ...).
+- **`train_steps`**: takes that many steps of the optimizer, with new points every `resample_every`. `trainer.train()` runs `num_epochs` epochs with validation, early stopping and checkpoints, which is the loop to use with Adam.
 - **`model`**: overrides the architecture block, e.g. `model={"hidden_dims": [64, 64, 64, 64], "layer_norm": False}`.
 - **Collocation point**: a point where the residual is evaluated.
 

@@ -8,7 +8,7 @@ This page takes a new user from installation to a first trained PINN, on the com
 pip install pinnrl            # or: uv add pinnrl
 ```
 
-- **Python**: 3.10–3.13.
+- **Python**: 3.10 or newer.
 - **PyTorch**: installed as a dependency. It runs on CPU, Apple GPU (`mps`) or CUDA.
 - **Compiled engine**: the default training step is compiled C++ and needs a C++ compiler at first use. Without one, everything runs on PyTorch autograd. See [The native engine](engine.md).
 
@@ -61,7 +61,8 @@ u_t - \alpha\, u_{xx} = 0, \qquad u(x, 0) = \sin(2\pi x), \qquad u^*(x, t) = e^{
 $$
 
 - **`CustomPDE`**: builds the problem from the text.
-- **`build_trainer`**: builds a trainer with the packaged defaults.
+- **`build_trainer`**: builds a trainer with the packaged defaults. With `optimizer="lm"` (Levenberg–Marquardt) they are a 3 × 32 network and 2,000 points.
+- **`train_steps`**: takes that many steps, drawing new points every `resample_every`.
 
 ```python
 from pinnrl import CustomPDE
@@ -69,11 +70,12 @@ from pinnrl import CustomPDE
 pde = CustomPDE("u_t - alpha*u_xx", domain={"x": (0, 1), "t": (0, 1)}, parameters={"alpha": 0.1},
                 initial_condition="sin(2*pi*x)", boundary_conditions={"periodic": {}},
                 exact_solution="exp(-4*alpha*pi^2*t)*sin(2*pi*x)")
-trainer = pde.build_trainer("fourier", num_epochs=150, num_collocation_points=1024, batch_size=1024,
-                            learning_rate=2e-3, early_stopping={"enabled": False})
-trainer.train(progress=False)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")
+trainer = pde.build_trainer(optimizer="lm")
+trainer.train_steps(num_steps=100, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")   # 1e-04 to 3e-04, by the seed
 ```
+
+Adam on the packaged Fourier-feature network is the other route: `pde.build_trainer(num_epochs=3000)` and `trainer.train()`. It reports each epoch, validates, stops early and writes checkpoints; on this problem it is slower and ends near 1 %. [Training](training.md) compares the optimizers.
 
 See [Custom equations](custom_equations.md) for systems, ODEs, callables and the YAML form.
 

@@ -13,6 +13,41 @@
 
 A physics-informed neural network (PINN) represents the solution of a differential equation as a neural network, trained to satisfy the equation, its boundary and initial conditions, and any measured data. `pinnrl` is a package for using that method with open eyes: it makes the training fast, it measures what the data can and cannot determine, and it ships the classical method for each problem so you can see which one wins.
 
+## Install
+
+```bash
+pip install pinnrl              # Python 3.10 or newer; CPU, Apple GPU (mps) or CUDA
+pip install 'pinnrl[well]'      # + The Well dataset loaders
+```
+
+The compiled step needs a C++ compiler at first use (the Xcode command line tools on macOS; `g++` and `libopenblas-dev` on Linux). Without one, everything runs on autograd.
+
+## A first result
+
+The heat equation, written as text, solved and graded against its exact solution:
+
+```python
+from pinnrl import CustomPDE
+
+pde = CustomPDE("u_t - alpha*u_xx", domain={"x": (0, 1), "t": (0, 1)}, parameters={"alpha": 0.1},
+                initial_condition="sin(pi*x)", boundary_conditions={"dirichlet": 0.0},
+                exact_solution="exp(-alpha*pi^2*t)*sin(pi*x)")
+trainer = pde.build_trainer(optimizer="lm")            # Levenberg–Marquardt, a 3 × 32 network
+trainer.train_steps(num_steps=50, resample_every=5)
+print(pde.validate(trainer.model)["l2_error"])         # 5e-05 to 1e-04, by the seed
+```
+
+The same error, measured from the equation alone, for when there is no exact solution:
+
+```python
+from pinnrl.analysis import error_fit
+
+fit = error_fit(pde, trainer.model)
+print(fit.relative_error, fit.trusted)                 # the same number, and True
+```
+
+Next: [your own equation](https://josegarciav.github.io/PINNs-RL-PDE/custom_equations/), [the optimizers and the error measurement](https://josegarciav.github.io/PINNs-RL-PDE/training/), [an inverse problem](https://josegarciav.github.io/PINNs-RL-PDE/inverse_problems/).
+
 ## Goals
 
 1. **A training step cheap enough to study the method properly.** You write the equation as text; `pinnrl` generates and compiles C++ for it. On nine benchmark equations it is the fastest step we measured on a CPU.
@@ -76,16 +111,7 @@ In every case, run the baseline. The package is built so that you can.
 
 `pinnrl` is narrower than the first two: box domains, small networks, PyTorch on a CPU (it runs on Apple and CUDA GPUs through autograd, without the compiled step).
 
-## Install
-
-```bash
-pip install pinnrl              # Python 3.10–3.13; CPU, Apple GPU (mps) or CUDA
-pip install 'pinnrl[well]'      # + The Well dataset loaders
-```
-
-The compiled step needs a C++ compiler at first use (the Xcode command line tools on macOS; `g++` and `libopenblas-dev` on Linux). Without one, everything runs on autograd.
-
-## Use
+## From the command line
 
 ```bash
 pinnrl-train --pde burgers --arch fourier --epochs 2000                          # results in ./runs/
@@ -95,19 +121,7 @@ pinnrl-benchmark sampling --seeds 10                                            
 pinnrl-train --pde-file my_equation.yaml --arch fourier                           # your own equation, from YAML
 ```
 
-```python
-from pinnrl import CustomPDE
-
-pde = CustomPDE("u_t - alpha*u_xx", domain={"x": (0, 1), "t": (0, 1)}, parameters={"alpha": 0.1},
-                initial_condition="sin(pi*x)", boundary_conditions={"dirichlet": {"value": 0.0}},
-                exact_solution="exp(-alpha*pi^2*t)*sin(pi*x)")
-trainer = pde.build_trainer("fourier", num_epochs=150, num_collocation_points=1024, batch_size=1024,
-                            learning_rate=2e-3, early_stopping={"enabled": False})
-trainer.train(progress=False)
-print(pde.validate(trainer.model)["l2_error"])
-```
-
-The Python API is the same pieces the CLI uses: a PDE (`CustomPDE`, or a `PDEConfig` with a shipped class), a `PINNModel` and `PDETrainer`. See [Custom equations](https://josegarciav.github.io/PINNs-RL-PDE/custom_equations/) and [Getting started](https://josegarciav.github.io/PINNs-RL-PDE/getting_started/).
+The command line and the Python API use the same pieces: a PDE (`CustomPDE`, or a `PDEConfig` with a shipped class), a `PINNModel` and a `PDETrainer`. See [Getting started](https://josegarciav.github.io/PINNs-RL-PDE/getting_started/).
 
 ## What is in the package
 
@@ -116,9 +130,9 @@ The Python API is the same pieces the CLI uses: a PDE (`CustomPDE`, or a `PDECon
 | `pinnrl.CustomPDE` | Equations as text or as a Python function: PDEs, ODEs, steady problems and systems in any number of dimensions, trainable parameters, unknown functions, sensors. A catalogue of 43 ready equations |
 | `pinnrl.pdes` | 10 shipped configurations with checked exact solutions: heat (1-D, 2-D), wave, Burgers, convection, KdV, Allen–Cahn, Cahn–Hilliard, Black–Scholes, a damped pendulum |
 | `pinnrl.neural_networks` | 7 architectures: MLP, ResNet, Fourier features, SIREN, FNO-style, attention, autoencoder |
-| `pinnrl.training` | Adam, L-BFGS and their sequence; fixed and adaptive loss weights; time-marching windows; restarts judged by a misfit; uniform, stratified, residual-based adaptive (RAD) and experimental RL-bandit sampling |
+| `pinnrl.training` | Adam, L-BFGS and their sequence; Levenberg–Marquardt and a Kalman filter on the rows of the loss; initial and boundary data built into the network; fixed and adaptive loss weights; a solution marched in time windows; restarts judged by a misfit; uniform, stratified, residual-based adaptive (RAD) and experimental RL-bandit sampling |
 | `pinnrl.native` | The compiled engine: the general Taylor-mode kernel, the step compiled per equation, a compiled evaporator solver |
-| `pinnrl.analysis` | Sensitivities, Fisher information, measurement design, Hessian and tangent-kernel spectra, disturbance response, stability ratios |
+| `pinnrl.analysis` | The error of a network measured without its exact solution (`error_map`, `error_fit`); sensitivities, Fisher information, measurement design, Hessian and tangent-kernel spectra, disturbance response, stability ratios |
 | `pinnrl.uq` | Laplace posterior, coverage metrics, swarm sampling of equivalence regions |
 | `pinnrl.process` | Evaporator, drying droplet, spray dryers, the line twin; Kalman filter, moving-horizon estimator, fouling monitor, historian adapter |
 | `pinnrl.benchmarks` | Finite-difference baselines, reference solutions, the multi-seed sampling study |

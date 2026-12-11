@@ -335,7 +335,8 @@ class CustomPDE(PDEBase):
         time_order: Override for the order in time (derived from the
             expressions when they are text; needed for a callable residual
             that is second order in time).
-        architecture: Default architecture for :meth:`build_trainer`.
+        architecture: Default architecture for :meth:`build_trainer` (``"fourier"``
+            when not given; ``"feedforward"`` with the optimizers ``lm`` and ``filter``).
 
     Raises:
         ValueError: For a parameter the expressions use but ``parameters`` does
@@ -366,7 +367,7 @@ class CustomPDE(PDEBase):
         training: Any = None,
         device: torch.device | str | None = None,
         time_order: int | None = None,
-        architecture: str = "fourier",
+        architecture: str | None = None,
         **unknown: Any,
     ):
         """Build the problem; see the class docstring for the arguments."""
@@ -398,6 +399,8 @@ class CustomPDE(PDEBase):
             domain = {_DUMMY_COORDINATE: (0.0, 1.0), **domain}
         self.coordinates = self.spatial_coordinates + (("t",) if self.time_dependent else ())
         self.parameters = {str(k): float(v) for k, v in (parameters or {}).items()}
+        self._architecture_named = architecture is not None
+        architecture = architecture or "fourier"
         self._architecture = architecture
         self.unknown_functions = nn.ModuleDict()
         for uname, spec in dict(unknown_functions or {}).items():
@@ -737,6 +740,13 @@ class CustomPDE(PDEBase):
         ``training:`` block (``num_epochs``, ``batch_size``,
         ``num_collocation_points``, ``learning_rate``, ``weight_decay``,
         ``mode``, ``loss_weights``, ...).
+
+        ``optimizer="lm"`` and ``optimizer="filter"`` solve a dense system in
+        the weights at every step, so their defaults are those of the
+        ``least_squares:`` block of ``config.yaml``: a 3 x 32 feed-forward
+        network without layer normalization, and 2,000 points for ``lm`` or
+        batches of 48 for ``filter``. Whatever is named in the call, or in the
+        problem's own ``architecture``, is kept.
         """
         from pinnrl.config import (  # fmt: skip
             DEFAULT_CONFIG_PATH,
@@ -762,7 +772,19 @@ class CustomPDE(PDEBase):
                 training_cfg[key] = value
         if (self.config.trainable_parameters or self._unknown_names) and "mode" not in training:
             training_cfg["mode"] = "inverse"
+        # The defaults that follow the optimizer: under what the caller names, over the rest.
+        squares: Mapping[str, Any] = {}
+        if training_cfg.get("optimizer") in ("lm", "filter"):
+            squares = defaults.get("least_squares") or {}
+        for key, value in (squares.get(training_cfg.get("optimizer")) or {}).items():
+            if key not in training:
+                training_cfg[key] = value
+        if architecture is None and not self._architecture_named:
+            architecture = squares.get("architecture")
         architecture = architecture or self._architecture
+        packaged = dict(defaults.get("architectures", {}).get(architecture, {}))
+        if architecture == squares.get("architecture"):
+            packaged.update(squares.get("model") or {})
         model = dict(model or {})
         misnamed = [key for key in model if key not in MODEL_KEYS]
         if misnamed:
@@ -788,7 +810,7 @@ class CustomPDE(PDEBase):
         config.training = TrainingConfig.from_dict(training_cfg)
         config.model = ModelConfig.from_architecture(
             architecture,
-            {**defaults.get("architectures", {}).get(architecture, {}), **model},
+            {**packaged, **model},
             input_dim=input_dim,
             output_dim=output_dim,
         )
