@@ -522,7 +522,7 @@ print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.tru
     | First, features of the point | 18 | 1.4 % |
     | Second, features of the output too | 3 more: `burgers_travelling_wave`, `sine_gordon`, `hjb_linear_quadratic` | 2 %, 0.1 %, 6.5 % |
 
-    The 18 include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %.
+    The 18 include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %. The two tolerances of 0.1 were set on these 29 problems, so the count is in sample.
 3. The other 8 are not trusted:
 
     | Why | Problems | `left` | `moved` |
@@ -536,7 +536,16 @@ print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.tru
     Without `moved` the KdV soliton would pass: its `left` is 0.075 and its measured error is 2.1 times the true one.
 4. The first fit takes 2 to 10 s on one core; the second, made only when the first is not trusted, 3 to 6 times as long (`output_features=False` skips it). It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
 5. For a nonlinear equation both `error_fit` and `error_map` are of first order in the error: at an error of order 1 the measurement says that it is large, not how large.
-6. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Here they are one solve, used as a measurement, with `left` as its check.
+6. On models this package did not train (experiment D13: fitted to samples of the solution, trained on a wrong coefficient, 4 × 128, two space dimensions), at a true error of 3 % or less: 107 of 107 measurements trusted, the worst 4.2 % off. `trusted` is known to be wrong in three places:
+
+    | Where | What happens |
+    |---|---|
+    | A true error of 0.2 to 0.3 on a shock or on sine-Gordon | Trusted and 40 % high. `left` and `moved` check the linear solve, not whether the error is small enough for it (point 5) |
+    | ReLU networks, and a grid solution drawn through its nodes | Trusted and up to 190 times off. Their second derivative is not that of a smooth function |
+    | Some single-precision models | `moved` reads exactly 0: rounding leaves no singular value under the cut, so the check is off |
+
+    It also refuses where it need not, or reads high: a shock thinner than the features at small errors, and some networks with Fourier features.
+7. The method is of a published kind. Measuring a network's error from its residual: Ainsworth and Dong (2021, *SIAM J. Sci. Comput.* 43), by a second network for the error; Hillebrecht and Unger (2022, [arXiv:2210.03426](https://arxiv.org/abs/2210.03426)), as a certified bound. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Features of the network's output appear, as local functions, in the correctors of Dang, Wang and Jiang (2024, [arXiv:2408.17225](https://arxiv.org/abs/2408.17225)) and of Weng, Mao and Shen (2025, [arXiv:2502.17203](https://arxiv.org/abs/2502.17203)). `moved` is the quantity of the quasi-optimality rule for choosing a truncation (Bauer and Reiß, [arXiv:0710.1045](https://arxiv.org/abs/0710.1045)). Here they are one solve, used as a measurement, with `left` and `moved` deciding whether to believe it.
 
 ## Choosing settings
 

@@ -61,7 +61,7 @@ $$
     - **On Nagumo marching is not needed and is worse**: 10 × 30 steps give 3.8e-03 where one network gives 5e-05 to 3e-04 at 300 steps.
     - **Starting a window from the weights of the one before** (`warm`) is worse on Nagumo, 1.1e-02. Dropped.
     - **Cost**: 1,190 s for Hodgkin–Huxley with four runs at once, against 1 s for the reference. This is not a faster solver. It is a network that follows a stiff pulse, which the inverse problems and the uncertainty tools of the package need first.
-    - **Known in parts**: windows in time (Wight and Zhao, 2020; Krishnapriyan et al., 2021; Penwarden et al., 2023), the start of a window built in (Roy and Castonguay, 2024). The parts are not new. A forward solution of the Hodgkin–Huxley cable equation by a network with its error measured was not found in a search on 2026-12-07.
+    - **Known in parts**: windows in time (Wight and Zhao, 2020; Krishnapriyan et al., 2021; Penwarden et al., 2023), the start of a window built in (Roy and Castonguay, 2024). The parts are not new. A forward solution of the Hodgkin–Huxley cable equation by a network with its error measured was not found in a search on 2026-12-07, nor in the wider one of 2026-12-11 (theses and cardiology venues not searched).
 
 3. **Kill rule of step 2**: passed, on three seeds. Marching is under a third of the best single network at equal steps on both pulses (45 times on FitzHugh–Nagumo, 950 times on Hodgkin–Huxley; the single network on seed 0).
 
@@ -91,15 +91,54 @@ $$
     - **The KdV soliton needs the second check**: `left` falls to 0.075 while the measured error is 2.1 times the true one. The soliton can be moved at little cost in residual, so the rows hardly determine where it is. `moved` is 0.34 to 1.7 on four fits of it and at most 0.08 on the 21 trusted ones. With it KdV is not trusted.
     - **Two fits on separate rows agreeing** does not catch it: they agree to 5 % on the same wrong answer. Dropped.
     - **Nagumo**: miss 99 % → 9 %, `left` 0.17. Closer, still not trusted.
-    - **The first window of FitzHugh–Nagumo** (150 steps, error 6.3e-04): the size is right to 5 % and the field is missed by 49 %, with `left` 0.048 and `moved` 0.103. Not trusted, by a hair: on `left` alone it would be a second false one. The pulse's place is weakly determined, as the soliton's is, and the margin of `moved` is thin here.
+    - **The first window of FitzHugh–Nagumo** (150 steps, error 6.2e-04), **corrected on 2026-12-11.** This page said the field is missed by 49 %, with `left` 0.048 and `moved` 0.103, and called it a near false trust. That was wrong twice:
+        1. The 49 % was the reference's own error. The reference was read by linear interpolation in time at steps of 0.5, which on this window is off by 51 % of the network's error. Against a reference solved on the window (converged to 0.06 % of that error) the fit is right in size to 2 % and misses 13 % of the field.
+        2. The committed `error_fit` gives `left` 0.271 and `moved` 0.155 on this network. The two earlier values could not be reproduced.
+
+        So this is a usable fit that the rule refuses, not a near false trust (`trust_build.py`, `trust_checks.py`).
+    - **In sample.** The two tolerances of 0.1 were set on the 29 problems they are scored on. The first test on other models is experiment D13: right in size at true errors of 3 % or less on smooth models, and eight false trusts outside that.
+    - **Published before** (literature check of 2026-12-11, in `research_notes/PINN novelty check 2026-12/`):
+        - Measuring a network's error from its residual or from the error's own equation: Ainsworth and Dong (2021), Hillebrecht and Unger (2022), Wang and Lai (2024), Aldirany et al. (2024), Weng, Mao and Shen (2025), Krasowski et al. (2026).
+        - Features of the network's output: as local functions of $u_\theta(x) - u_\theta(x_i)$ in two correctors (Dang, Wang and Jiang, 2024, arXiv 2408.17225; Weng, Mao and Shen, 2025, arXiv 2502.17203). The global form above in an estimator was not found.
+        - `moved` is the quantity of the quasi-optimality rule for choosing a truncation (Bauer and Reiß, arXiv 0710.1045). Using it to accept or refuse a network's error estimate was not found.
+
+6. **The conductances of the cable from the potential at three points: a network recovers them, and the classical estimator is better and cheaper** (`inverse.py`, `inverse_single.py`, `inverse_march.py`, `inverse_unknown_start.py`; table by `inverse_table.py`).
+
+    $$
+    \min_{\theta,\, a,\, b}\; w_r \lVert \text{residual}(a\,\bar g_{Na},\, b\,\bar g_K) \rVert^2 + w_d \sum_{s, j} \big(V_\theta(x_s, t_j) - y_{sj}\big)^2
+    $$
+
+    - **$a$, $b$**: the two conductances over their true values (120 and 36 mS/cm²). Every estimator starts at $(0.7, 1.3)$.
+    - **$y_{sj}$**: the records. $V$ at $x$ = 1.5, 3.0 and 4.5 cm every 0.05 ms (273 values) with noise of 1 mV, from a solve on 2,401 points. Three noise seeds.
+    - **What the records allow**: at 1 mV the bound is 0.42 % on $\bar g_{Na}$ and 0.72 % on $\bar g_K$ (one standard deviation, correlation 0.96). The classical estimator on 20 noise seeds: 0.39 % and 0.65 %.
+    - **Kill rule**, set before the runs: a network route is kept if both conductances are within 5 % on three seeds.
+
+    | Estimator | $\bar g_{Na}$ off by, % | $\bar g_K$ off by, % | Cost |
+    |---|---|---|---|
+    | Classical: method of lines and least squares | −0.30, −0.53, +0.32 | −0.56, −0.70, +0.53 | 23 to 26 solves of about 1 s |
+    | One network, records in the loss, `lm@built_in` | −0.72, −1.38, +1.76 | −1.24, −1.80, +2.37 | 700 steps |
+    | March of 9 windows, the pair carried from window to window (seed 0) | −5.3 | −4.0 | 1,350 steps |
+    | March of 3 windows (seed 0) | −2.1 | −1.7 | 1,200 steps |
+    | Records from 1 ms on, the start unknown. Classical, the start time a third unknown | −0.87, −0.79, +1.13 | −2.02, −1.53, +2.18 | 29 to 41 solves |
+    | The same, one network without an initial condition (two seeds) | +28, +36 | −0.5, −0.5 | 800 steps |
+
+    - **With records in the loss one network holds the pulse.** $V$ is right to 0.3 % over the whole domain, where the same network without records sits at rest (0.97, finding 1). Three traces are enough to keep it off the fixed point.
+    - **The kill rule is passed** by the single network: within 2.4 % on three seeds.
+    - **It is the worse estimator.** Its errors have the sign of the classical ones on every seed and are 2.2 to 5.5 times as large, 1.7 to 4.2 times the bound. It takes 700 steps of a dense least-squares solve against 25 solves of a second.
+    - **Marching does not suit this.** The records of the first window are at rest, so nothing holds the pair there: it leaves window 0 at $(0.27, 0.73)$. Three long windows work, on one seed.
+    - **Where the network was meant to gain, it loses.** With the start unknown the classical estimator takes the start time as a third unknown and stays within 2.2 %. The network without an initial condition fits the records (misfit 0.93 mV) with $\bar g_{Na}$ off by 28 to 36 %.
+    - **Times were not measured**: the machine was shared. Costs are in steps and solves.
 
 ## What is new, and how sure
 
-| Candidate | Evidence | Missing |
-|---|---|---|
-| The Hodgkin–Huxley cable equation by a network, 0.1 to 0.3 % against a reference | Finding 2, three seeds | A wider literature search; other stimuli (a train of pulses, two pulses meeting) |
-| Error features that take the network's output | Finding 5, 29 problems | The same on the windows of the marches |
-| `moved`: a check for errors the residual hardly determines | Finding 5, KdV on four fits | A reason for the factor ten; a wider margin on the pulses (0.103 on a fit that misses 49 %) |
+| Candidate | Evidence | In print? (check of 2026-12-11) | Missing |
+|---|---|---|---|
+| The Hodgkin–Huxley cable equation by a network, 0.1 to 0.3 % against a reference | Finding 2, three seeds | Not found. The marching method itself is published | Other stimuli (a train of pulses, two pulses meeting); theses and cardiology venues |
+| Error features that take the network's output | Finding 5, 29 problems | Yes as local features in two correctors; the global form in an estimator not found | A test on problems the tolerances were not set on |
+| `moved`: a check for errors the residual hardly determines | Finding 5, KdV on four fits | The quantity is classical; its use as an acceptance test not found | Experiment D13: it can be off without notice in single precision, and no check sees an error too large for first order |
+
+- **No new method here.** The estimator is a published kind. What was not found in print is a flag that says when not to believe it, tested on tens of problems with its false trusts counted.
+- **That flag is not reliable yet** (experiment D13, and the trust study running in this folder).
 
 ## Files
 
@@ -109,3 +148,6 @@ $$
 | `run.py` | One network: `PROBLEM METHOD STEPS [EVERY] [SEED]` |
 | `march.py` | Windows: `PROBLEM WINDOWS STEPS [warm] [nofit] [SEED]` |
 | `table.py` | The tables above from `results/*.json` |
+| `inverse.py`, `inverse_single.py`, `inverse_march.py`, `inverse_unknown_start.py` | Finding 6: the records and the classical estimator; one network; the march; the unknown start |
+| `inverse_table.py` | The table of finding 6 from `results/inverse/*.json` |
+| `trust_build.py`, `trust_checks.py`, `trust.py` | The study of the trust rule: the networks, every candidate check on each, the score of each rule. Its result is not on this page yet |

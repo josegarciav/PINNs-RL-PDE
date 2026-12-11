@@ -1,0 +1,24 @@
+# PROBLEM METHOD NET SEED [STEPS]   (read by run_jobs.py; order = priority)
+burgers filter 3x32 0
+allen_cahn filter 3x32 0
+convection40 lm+solved 3x32 0 500
+wave lm+solved 3x32 0 500
+helmholtz lm+solved 3x32 0 500
+poisson lm+solved 3x32 0 300
+burgers lm 3x32 0 700
+allen_cahn lm 3x32 0 700
+reaction lm 3x32 0 400
+reaction filter 3x32 0 4000
+wave lm+solved@built_in 3x32 0 500
+burgers lm@built_in 3x32 0 700
+allen_cahn lm@built_in 3x32 0 700
+convection40 filter 3x32 0 4000
+# round 2: the documented remedies for fronts, the conventional baseline, plain lm on the linear problems
+burgers lm~rad 3x32 0 700
+allen_cahn lm^8 3x32 0 800
+burgers adam_lbfgs 3x32 0 5000
+wave adam_lbfgs 3x32 0 5000
+convection40 lm 3x32 0 300
+wave lm 3x32 0 300
+helmholtz lm 3x32 0 300
+poisson lm 3x32 0 300

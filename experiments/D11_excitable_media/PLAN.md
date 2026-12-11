@@ -51,10 +51,10 @@ $$
 ## Next
 
 1. Other stimuli on the cable: a train of pulses, two pulses meeting.
-2. Step 3 is not ready: on the first window of FitzHugh–Nagumo the new `error_fit` has the size of the error to 5 % and misses the field by 49 %, refused by `moved` at 0.103 against 0.1. First a check with a wider margin where the pulse's place is weakly determined; then a window halved on its measured error.
+2. Step 3 is not ready. The reason given here before (a fit that misses 49 % of the field, refused by a hair) was wrong and is corrected in the README, finding 5: on the first window of FitzHugh–Nagumo the fit is good (13 % of the field) and the rule refuses it. The rule itself is under study (`trust_build.py`, `trust_checks.py`, `trust.py`): every candidate check on about 220 networks, thresholds set on seed 0 and scored on seeds 1 and 2. Then a window halved on its measured error.
 3. Steps to the end of a window by its loss in place of a fixed 150.
 4. Done: `march` is in the package, one call that returns the windows as one function (`pinnrl.training.march`, `CustomPDE.march`). `march.py` here stays as the prototype the results were made with.
-5. An inverse problem on the cable: the conductances from the potential at a few points.
+5. Done (README, finding 6): the conductances from the potential at three points. One network with the records recovers them within 2.4 %; the classical estimator within 0.7 % at a fraction of the cost; with the start unknown the network fails.
 6. Step 4, the filter in the order of time.
 
 ## Related work to check against

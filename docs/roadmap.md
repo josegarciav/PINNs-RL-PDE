@@ -25,6 +25,26 @@ The direction follows from both: **`pinnrl` becomes the place where physics-info
 | The platform matured (see below) | v2.0–v6.0 | Control, discovery, scale and an autonomous twin, each proven on simulated plants |
 | The plant | v7.0 | Live data in, advice with intervals out, validated on a real line |
 
+## The first hour
+
+The package is free and open source, and it has to be easy before it is anything else. On 2026-12-11 the first hour of a new user was audited: the package built as a wheel, installed in a clean environment, and used by someone who had never seen it, on the README's example, an equation of their own, an inverse problem, an error measurement and a set of deliberate mistakes.
+
+- **What worked**: the build and the install, every copied example, the three command-line tools, the compiled kernel on an empty cache, and the equation written as text. On the auditor's own equation (Burgers–Fisher) the `lm` recipe of the [training page](training.md) reached 9.7e-06 in about a minute, and `error_map` and `error_fit` measured that error to 1 % without the exact solution.
+- **What got in the way**, in the order it is fixed:
+
+| | What got in the way | Seen | State |
+|---|---|---|---|
+| 1 | A misspelt name was ignored | `inital_condition=` built a problem without an initial condition; `lr=1e-4` trained at the default rate; `"fourrier"` built another network | Done: refused, with the name meant |
+| 2 | A wrong form gave a Python error from inside; an `=` in an equation, `uxx`, an unknown function gave no hint | `'float' object is not iterable`, `invalid syntax` | Done: each says what to write |
+| 3 | Early stopping ended a run in silence | Stopped at epoch 181 of 3,000 with an error of 6.7 % | Done: a warning |
+| 4 | The first example is slow and mediocre | README: 150 s without output for an error of 0.7 to 1.4 %, on a network of 1.3 million weights that the compiled step does not cover | Next |
+| 5 | The packaged defaults | 7 × 128 with layer normalization at a rate of 5e-3: 6.7 % where the `lm` recipe gives 1e-05 | Next: defaults that follow the optimizer |
+| 6 | The first command | `pinnrl-train --pde burgers --arch fourier --epochs 2000`: an estimate of 16 minutes, a loss of 9.8e+05 at epoch 2 | Next |
+| 7 | The inverse pages disagree | One example keeps the weight decay and clipping that the other page says an inverse run must switch off | Next |
+| 8 | No runnable example of an uncertainty | The function is named and its result is a raw record of tensors | Next |
+| 9 | Too many ideas before a result | Two catalogues, three ways to build a problem, two training loops, experiment codes in the README before any code | Next |
+| 10 | Noise | A warning on every inverse run, a Python range in the README that the package does not enforce, a duration printed with 16 digits | Next |
+
 ## Research bets: accuracy per second
 
 On an Apple M4 the engine leads on the time of a step ([I17](benchmarks.md#the-step-against-the-alternatives-experiment-i17)). A user feels something else: the error reached in a given time. The bets below aim at that number, and they come before any publication. Each is a claim that can fail.
@@ -116,14 +136,26 @@ $$
 
 **The same check without a grid**: `pinnrl.analysis.error_fit` solves $\mathcal{L}\,e = r$ by least squares in a basis of random features and reports the share of the rows it leaves.
 
-- **Measured**: trusted on 21 of the 29 catalog problems with an exact solution: 18 within 1.4 % of the true error, and 3 fronts within 6.5 % once the features also take the network's output.
+- **Measured**: trusted on 21 of the 29 catalog problems with an exact solution: 18 within 1.4 % of the true error, and 3 fronts within 6.5 % once the features also take the network's output. The tolerances were set on these problems.
+- **On models the package did not train** (experiment [D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates)): at a true error of 3 % or less, 107 of 107 measurements on smooth models are trusted and within 4.2 %. The flag fails outside that: eight false trusts, at errors of 0.2 to 0.3, on ReLU networks and on grid solutions; and `moved` can read 0 in single precision.
+- **What is new and what is not** (literature check of 2026-12-11): the estimator is of a published kind. A flag that says when not to believe it, with its false trusts counted on tens of problems, was not found in print. That flag is the work.
+- **Next**: a check of the linearization (measure again after the correction), `moved` in double precision, then the same count on models from other packages.
 - **Not yet**: a soliton (its place costs little residual; the check `moved` refuses it), three or more space dimensions, a pressure fixed up to a constant; one call that picks the grid or the features.
 
 **Harder equations.** Every method here fails on the same cases: a thin moving front or pulse, and more than three dimensions. Next problems, each with a classical reference solution: the Nagumo front, the FitzHugh–Nagumo pulse, and the Hodgkin–Huxley cable equation (a stiff reaction–diffusion system of four fields with a travelling pulse, whose resting state solves the equation).
 
 - **Measured** (experiment D11): one network over the whole domain fails on the two pulses with every optimizer (error 0.5 to 1). Marching in windows of time, each window a network whose start is built in, trained by `lm`, gives the Hodgkin–Huxley cable equation to 0.1 to 0.3 % on its four fields and FitzHugh–Nagumo to 1.4 % (three seeds).
 - **In the package**: `march`, the windows as one call (`pinnrl.training.march`).
-- **Next**: the length of a window from its measured error; the conductances of the cable from the potential at a few points.
+- **The inverse problem on the cable** (D11, finding 6): one network with the potential at three points in its loss recovers the two conductances within 2.4 %; the classical estimator within 0.7 % in 25 solves of a second. With the start unknown the network fails and the classical estimator does not.
+- **Next**: the length of a window from its measured error.
+
+**R5, a first comparison** (experiment [D12](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D12_public_benchmarks)): seven public problems, a 3 × 32 network, 300 to 800 steps of `lm`, one seed, against the best published error for each.
+
+- **Behind by three to six orders of magnitude on four**: Burgers (2.4e-04 against 1.6e-08), Allen–Cahn (1.1e-02 against 2.2e-06), Helmholtz and the wave equation.
+- **Level on Poisson; ahead on convection and reaction**, where the published numbers are older.
+- **Inside the package**: `filter` fails on three of four problems as packaged, and the solved last layer blows up on Helmholtz.
+- **What the leaders have and the package lacks**: periodic conditions built into the network's inputs, and optimizers run for tens of thousands of iterations.
+- **Not yet**: the published budgets on a quiet machine, three seeds, times; Korteweg–de Vries and Kuramoto–Sivashinsky.
 
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.
 
