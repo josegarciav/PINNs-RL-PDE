@@ -30,7 +30,7 @@ from pinnrl.config import (
 )
 from pinnrl.neural_networks import PINNModel
 from pinnrl.pdes.custom import CustomPDE
-from pinnrl.pdes.pde_base import PDEConfig
+from pinnrl.pdes.pde_base import PDEConfig, periodic_sides
 from pinnrl.pdes.registry import PDE_SPECS, get_pde_spec
 from pinnrl.training.trainer import PDETrainer
 
@@ -194,6 +194,21 @@ def build_config_dict(
 
     if conditions != "loss":
         config["model"]["conditions"] = conditions
+    if conditions == "built_in":
+        # Periodic sides hold exactly: the network sees cosines and sines of those axes.
+        if custom is not None:
+            around = pde.periodic_inputs()
+        elif config["pde"]["domain"] is not None and periodic_sides(
+            config["pde"]["boundary_conditions"]
+        ):
+            around = [
+                [float(axis), float(lo), float(hi)]
+                for axis, (lo, hi) in enumerate(config["pde"]["domain"])
+            ]
+        else:
+            around = []
+        if around:
+            config["model"]["periodic"] = around
     if normalize and config["pde"]["domain"] is not None:
         bounds = [[float(lo), float(hi)] for lo, hi in config["pde"]["domain"]]
         t0, t1 = (float(v) for v in (config["pde"]["time_domain"] or (0.0, 1.0)))
@@ -360,7 +375,7 @@ def build_model(config_dict, device):
         input_dim=config_dict["model"]["input_dim"],
         output_dim=config_dict["model"]["output_dim"],
     )
-    for key in ("input_bounds", "output_scale", "output_offset", "conditions"):
+    for key in ("input_bounds", "output_scale", "output_offset", "conditions", "periodic"):
         if config_dict["model"].get(key) is not None:
             setattr(config_obj.model, key, config_dict["model"][key])
     config_obj.training = TrainingConfig.from_dict(config_dict["training"])

@@ -87,10 +87,14 @@ class _Corrected(torch.nn.Module):
     Only the head is a parameter: the network is held outside the module's registry, so a
     Jacobian with respect to this module's parameters is the Jacobian with respect to ``c``.
     Where data are built into the network's output, ``u = g + d N``, the correction goes
-    inside, ``u = g + d (N + sum_k c_k phi_k)``, and the data still hold.
+    inside, ``u = g + d (N + sum_k c_k phi_k)``, and the data still hold. Where the network's
+    inputs are periodic, the features take the same cosines and sines, so the correction is
+    periodic too.
     """
 
     _base: Any
+    periodic: Any
+    embed: Any
     low: torch.Tensor
     span: torch.Tensor
     weights: torch.Tensor
@@ -109,7 +113,10 @@ class _Corrected(torch.nn.Module):
         object.__setattr__(self, "_base", base)
         generator = torch.Generator().manual_seed(seed)
         dtype, device = low.dtype, low.device
-        inputs = low.numel()
+        #: The network's periodic input columns, and its map to cosines and sines.
+        self.periodic = getattr(base, "periodic", None)
+        object.__setattr__(self, "embed", getattr(base, "embed", None) if self.periodic else None)
+        inputs = low.numel() + len(self.periodic or ())
         weights = scale * (2.0 * torch.rand(features, inputs, generator=generator) - 1.0)
         shifts = scale * (2.0 * torch.rand(features, generator=generator) - 1.0)
         self.register_buffer("low", low)
@@ -131,6 +138,8 @@ class _Corrected(torch.nn.Module):
     def basis(self, z: torch.Tensor) -> torch.Tensor:
         """The features at the points ``z``: ``(N, features)``."""
         scaled = 2.0 * (z - self.low) / self.span - 1.0
+        if self.embed is not None:
+            scaled = self.embed(z, scaled)  # periodic columns as cosines and sines
         inside = scaled @ self.weights.T + self.shifts
         if self.through is not None:
             own = 2.0 * (self._base(z) - self.output_low) / self.output_span - 1.0
@@ -156,6 +165,8 @@ class _Frozen:
         self.corrected, self.coefficients = corrected, coefficients
         self.conditions = getattr(corrected._base, "conditions", None)
         self.built_in = getattr(corrected._base, "built_in", None)
+        self.periodic = corrected.periodic
+        self.embed = corrected.embed
 
     def __call__(self, z: torch.Tensor) -> torch.Tensor:
         return self.corrected._base(z) + self.corrected.correction(z, self.coefficients.to(z.dtype))  # fmt: skip

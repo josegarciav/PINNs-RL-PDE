@@ -465,6 +465,9 @@ class ModelConfig:
     input_bounds: list[list[float]] | None = None
     output_scale: list[float] | None = None
     output_offset: list[float] | None = None
+    # Periodic inputs (see PINNModel): one [column, lo, hi] per input column the output is
+    # periodic in. The column enters the network as the cosine and the sine of its angle.
+    periodic: list[list[float]] | None = None
     # "loss": the initial and boundary data are terms of the loss. "built_in": they are
     # part of the network's output, u = g + d N (PDEBase.build_in), and hold exactly.
     conditions: str = "loss"
@@ -558,6 +561,7 @@ _ARCHITECTURE_EXTRAS = (
     "input_bounds",
     "output_scale",
     "output_offset",
+    "periodic",
     "hidden_dims",
     "mapping_size",
     "scale",

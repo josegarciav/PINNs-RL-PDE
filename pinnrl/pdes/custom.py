@@ -714,8 +714,11 @@ class CustomPDE(PDEBase):
         ``conditions="built_in"`` puts the initial and boundary data into the
         network's output, ``u = g + d N``, where they hold exactly and need no
         loss weight (:meth:`~pinnrl.pdes.pde_base.PDEBase.build_in`): the
-        initial line always, the dirichlet sides in one space dimension. The
-        residual is then differentiated by autograd.
+        initial line always, the dirichlet sides in one space dimension. When
+        every field's sides are periodic the network takes the cosine and the
+        sine of each space coordinate in place of the coordinate
+        (``model.periodic``), and those sides hold too, in any number of space
+        dimensions. The residual is then differentiated by autograd.
 
         ``derivatives="auto"`` (the default) takes the residual's derivatives
         from the compiled kernel of :mod:`pinnrl.native` instead of autograd,
@@ -803,6 +806,8 @@ class CustomPDE(PDEBase):
         if misnamed:
             raise ValueError(unknown_names("model option", misnamed, MODEL_KEYS))
         model.setdefault("conditions", conditions)
+        if model["conditions"] == "built_in" and self.periodic_inputs():
+            model.setdefault("periodic", self.periodic_inputs())  # periodic sides hold exactly
         if derivatives not in ("auto", "autograd", "native"):
             raise ValueError(f"derivatives must be 'auto' or 'autograd', not {derivatives!r}")
         self.derivatives = derivatives
@@ -1090,6 +1095,7 @@ class CustomPDE(PDEBase):
         if (
             after is None
             or getattr(model, "conditions", None) is not None  # u = g + d N: autograd
+            or getattr(model, "periodic", None) is not None  # cosines and sines first: autograd
             or getattr(self, "derivatives", "auto") == "autograd"
             or not isinstance(inner, FeedForwardNetwork)
             or not hasattr(model, "scaled")
@@ -1363,12 +1369,14 @@ class CustomPDE(PDEBase):
     def _boundary_loss(self, model: torch.nn.Module) -> torch.Tensor:
         """Mean loss over every condition on every face, per field when the conditions are."""
         held = _holds(model, "sides") or [None] * len(self.fields)  # dirichlet sides built in
+        around = bool(_holds(model, "periodic"))  # periodic inputs: those sides hold
         per_field = self._conditions_per_field()
         conditions = {
             field: {
                 kind: options
                 for kind, options in (per_field.get(field) or {}).items()
                 if not (kind == "dirichlet" and held[j] is not None)
+                and not (kind == "periodic" and around)
             }
             for j, field in enumerate(self.fields)
         }

@@ -18,6 +18,51 @@ $$
 
 Classical methods run a forward solver many times, plus its adjoint or an ensemble of solves. A PINN needs neither: one optimization returns $u_\theta$ and $\lambda$.
 
+## A parameter and its interval
+
+The diffusivity of the heat equation, from 200 noisy values of the solution:
+
+$$
+u_t = \alpha\,u_{xx}, \qquad \alpha = 0.05 \text{ unknown, started at } 0.5
+$$
+
+```python
+import torch
+
+from pinnrl import CustomPDE
+from pinnrl.uq import laplace_posterior
+
+torch.manual_seed(1)
+pde = CustomPDE(
+    "u_t - alpha*u_xx",
+    domain={"x": (0, 1), "t": (0, 1)},
+    parameters={"alpha": 0.05},                      # the truth, used for the synthetic data
+    trainable_parameters=["alpha"],
+    parameter_initial_guesses={"alpha": 0.5},        # the start, 10 times off
+    initial_condition="sin(pi*x)",
+    boundary_conditions={"dirichlet": 0.0},
+    exact_solution="exp(-alpha*pi^2*t)*sin(pi*x)",
+)
+pde.generate_synthetic_observations(n_points=200, noise_std=0.005, seed=1)
+
+trainer = pde.build_trainer(optimizer="lm")
+trainer.train_steps(num_steps=60, resample_every=5)
+print(laplace_posterior(pde, trainer.model, ["alpha"], sigma=0.005))
+# alpha = 0.04996 ± 0.00013 (90 %: 0.04976 to 0.05017)
+```
+
+- **`trainable_parameters`**: the parameters to identify. `parameter_initial_guesses` holds their starting values.
+- **`generate_synthetic_observations`**: values of the exact solution at random points, with Gaussian noise of standard deviation `noise_std`. Your own measurements go in as a file or as sensors ([below](#your-own-measurements)).
+- **`optimizer="lm"`**: Levenberg–Marquardt, a least-squares step on the weights and the parameter together ([Training](training.md)).
+- **`laplace_posterior`**: a Gaussian about the estimate. Its standard deviation is the Cramér–Rao bound at the estimate: the smallest standard deviation an unbiased estimate can have with these observation points and this noise ([theory](theory/bayesian.md)).
+- **`sigma`**: the noise of the observations. You state it; the package does not estimate it here.
+- **The 90 % interval**: it holds the truth for about nine data sets in ten. `seed=0` is a tenth one: it prints `0.04966 ± 0.00012`, and the truth is 2.8 standard deviations away.
+
+What the interval leaves out:
+
+1. **The network's own error.** The interval is the noise carried to the parameter. The estimate of a PINN is also off by what the network's error adds.
+2. **A wrong equation.** The interval assumes the equation holds for the data.
+
 ## Command line
 
 ```bash

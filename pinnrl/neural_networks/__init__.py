@@ -83,50 +83,36 @@ class PINNModel(BaseNetwork):
         self.architecture = config.model.architecture
         self.architecture_name = config.model.architecture  # More accessible name for metadata
 
-        # Create model based on architecture
-        if self.architecture == "fourier":
-            self.model: BaseNetwork = FourierNetwork(config_with_device)
-        elif self.architecture == "resnet":
-            # Create a specific configuration dictionary for ResNet
-            resnet_config = {
-                "input_dim": config.model.input_dim,
-                "hidden_dim": config.model.hidden_dim,
-                "output_dim": config.model.output_dim,
-                "activation": config.model.activation,
-                "dropout": config.model.dropout,
-                "device": self.device,
-            }
-
-            # Make sure num_blocks is defined, using num_layers as fallback
-            if hasattr(config.model, "num_blocks") and config.model.num_blocks is not None:
-                resnet_config["num_blocks"] = config.model.num_blocks
-            else:
-                resnet_config["num_blocks"] = config.model.num_layers
-
-            # Add hidden_dims if defined
-            if hasattr(config.model, "hidden_dims") and config.model.hidden_dims is not None:
-                resnet_config["hidden_dims"] = config.model.hidden_dims
-
-            self.model = ResNet(resnet_config)
-        elif self.architecture == "siren":
-            self.model = SIREN(config_with_device)
-        elif self.architecture == "attention":
-            self.model = AttentionNetwork(config_with_device)
-        elif self.architecture == "autoencoder":
-            self.model = AutoEncoder(config_with_device)
-        elif self.architecture == "fno":
-            fno_config = {
-                "input_dim": config.model.input_dim,
-                "hidden_dim": config.model.hidden_dim,
-                "output_dim": config.model.output_dim,
-                "num_blocks": getattr(config.model, "num_blocks", None) or config.model.num_layers,
-                "modes": config.model.get("modes", 16),
-                "activation": config.model.activation,
-                "device": self.device,
-            }
-            self.model = FNONetwork(fno_config)
-        else:  # Default to feedforward
-            self.model = FeedForwardNetwork(config_with_device)
+        # Periodic inputs: a column the output is periodic in enters the inner network as the
+        # cosine and the sine of its angle, so the periodicity holds whatever the weights are.
+        periodic = config.model.get("periodic") or None
+        outer_inputs = int(config.model.input_dim)
+        if periodic is not None:
+            rows = torch.as_tensor(periodic, dtype=torch.float64).reshape(-1, 3)
+            columns = [int(c) for c in rows[:, 0].tolist()]
+            if len(set(columns)) != len(columns) or not all(0 <= c < outer_inputs for c in columns):
+                raise ValueError(
+                    f"periodic names input columns {columns}; they must differ and lie in "
+                    f"0..{outer_inputs - 1}"
+                )
+            if not bool((rows[:, 2] > rows[:, 1]).all()):
+                raise ValueError(
+                    f"periodic needs lo < hi in every [column, lo, hi]; got {periodic}"
+                )
+            config.model.input_dim = outer_inputs + len(columns)  # the inner network's inputs
+        try:
+            self.model: BaseNetwork = self._inner(config, config_with_device)
+        finally:
+            config.model.input_dim = outer_inputs
+        #: ``[column, lo, hi]`` per input column the output is periodic in, or ``None``.
+        self.periodic = None
+        if periodic is not None:
+            self.periodic = [[float(v) for v in row] for row in rows.tolist()]
+            self._per_columns = columns
+            self._per_kept = [c for c in range(outer_inputs) if c not in columns]
+            # lo and 2 pi / (hi - lo), made at each precision asked for: in float64 the
+            # period is the domain's to 1e-16, not a float32 value carried over.
+            self._per_constants: dict = {}
 
         # Non-dimensionalization: an affine map of the inputs to [-1, 1] and of the
         # outputs to their physical scale, kept as buffers so a checkpoint carries them.
@@ -170,12 +156,81 @@ class PINNModel(BaseNetwork):
         self.conditions = None
         self.built_in = None
 
+    def _inner(self, config: "Config", config_with_device) -> BaseNetwork:
+        """The network named by ``config.model.architecture``."""
+        if self.architecture == "fourier":
+            return FourierNetwork(config_with_device)
+        elif self.architecture == "resnet":
+            # Create a specific configuration dictionary for ResNet
+            resnet_config = {
+                "input_dim": config.model.input_dim,
+                "hidden_dim": config.model.hidden_dim,
+                "output_dim": config.model.output_dim,
+                "activation": config.model.activation,
+                "dropout": config.model.dropout,
+                "device": self.device,
+            }
+
+            # Make sure num_blocks is defined, using num_layers as fallback
+            if hasattr(config.model, "num_blocks") and config.model.num_blocks is not None:
+                resnet_config["num_blocks"] = config.model.num_blocks
+            else:
+                resnet_config["num_blocks"] = config.model.num_layers
+
+            # Add hidden_dims if defined
+            if hasattr(config.model, "hidden_dims") and config.model.hidden_dims is not None:
+                resnet_config["hidden_dims"] = config.model.hidden_dims
+
+            return ResNet(resnet_config)
+        elif self.architecture == "siren":
+            return SIREN(config_with_device)
+        elif self.architecture == "attention":
+            return AttentionNetwork(config_with_device)
+        elif self.architecture == "autoencoder":
+            return AutoEncoder(config_with_device)
+        elif self.architecture == "fno":
+            fno_config = {
+                "input_dim": config.model.input_dim,
+                "hidden_dim": config.model.hidden_dim,
+                "output_dim": config.model.output_dim,
+                "num_blocks": getattr(config.model, "num_blocks", None) or config.model.num_layers,
+                "modes": config.model.get("modes", 16),
+                "activation": config.model.activation,
+                "device": self.device,
+            }
+            return FNONetwork(fno_config)
+        else:  # Default to feedforward
+            return FeedForwardNetwork(config_with_device)
+
+    def embed(self, x, z):
+        """The inner network's inputs at the points ``x``.
+
+        ``z``: the points after the map of ``input_bounds`` (``x`` itself without one). Without
+        periodic columns this is ``z``. With them, the other columns of ``z`` come first, then
+        the cosines and then the sines of ``2 pi (x - lo) / (hi - lo)``, one per periodic
+        column.
+        """
+        if self.periodic is None:
+            return z
+        key = (x.dtype, x.device)
+        constants = self._per_constants.get(key)
+        if constants is None:
+            rows = torch.tensor(self.periodic, dtype=torch.float64)
+            rate = 2.0 * math.pi / (rows[:, 2] - rows[:, 1])
+            constants = (rows[:, 1].to(x.device, x.dtype), rate.to(x.device, x.dtype))
+            self._per_constants[key] = constants
+        lo, rate = constants
+        angle = (x[:, self._per_columns] - lo) * rate
+        return torch.cat([z[:, self._per_kept], torch.cos(angle), torch.sin(angle)], dim=1)
+
     def forward(self, x):
         """Forward pass of the model.
 
         With ``input_bounds`` the inputs are mapped to ``[-1, 1]`` first; with
-        ``output_scale`` / ``output_offset`` the network's output is returned
-        as ``offset + scale * net(x)``. Without them this is ``self.model(x)``.
+        ``periodic`` each periodic column is replaced by the cosine and the sine of
+        its angle (:meth:`embed`); with ``output_scale`` / ``output_offset`` the
+        network's output is returned as ``offset + scale * net(x)``. Without them
+        this is ``self.model(x)``.
 
         Args:
             x: Input tensor of shape (batch_size, input_dim)
@@ -198,11 +253,11 @@ class PINNModel(BaseNetwork):
             and x.is_floating_point()
         ):
             x = x.to(self._out_scale.dtype)  # the network's precision, whatever the points' is
-        if not self.scaled:
+        if not self.scaled and self.periodic is None:
             out = self.model(x)
         else:
             z = x if self._in_lo is None else 2.0 * (x - self._in_lo) / self._in_span - 1.0
-            out = self._out_offset + self._out_scale * self.model(z)
+            out = self._out_offset + self._out_scale * self.model(self.embed(x, z))
         if self.conditions is not None:
             out = self.conditions(x, out)  # u = g + d N: the data hold exactly
         return out
@@ -230,6 +285,8 @@ class PINNModel(BaseNetwork):
         if not isinstance(self.model, FeedForwardNetwork) or layers is None:
             return None
         if self.conditions is not None:  # u = g + d N is not the stack the kernel compiles
+            return None
+        if self.periodic is not None:  # nor is a network behind cosines and sines
             return None
         if x.device.type != "cpu" or x.dtype != torch.float32 or not native.available():
             return None

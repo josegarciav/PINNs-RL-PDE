@@ -277,6 +277,15 @@ $$
 | Dirichlet values $b$ on both sides, one space dimension | plus $(1 - \xi)(b_\text{lo} - g_\text{lo}) + \xi\,(b_\text{hi} - g_\text{hi})$ | times $4\xi(1 - \xi)$ |
 | A Dirichlet value on one side (an inlet) | plus $b_\text{lo} - g_\text{lo}$ | times $\xi$ |
 
+Periodic sides hold through the network's inputs, and $g$ and $d$ stay as they are:
+
+$$
+N_\theta(x, t) \;\to\; N_\theta\big(\cos 2\pi\xi,\ \sin 2\pi\xi,\ t\big)
+$$
+
+- **Periodic inputs**: the network takes the cosine and the sine of a coordinate in place of the coordinate (Dong and Ni, 2021). Its output and every derivative then agree on the two faces, whatever the weights are.
+- **Where**: on every space axis, in any number of space dimensions, when the sides of every field are periodic.
+
 ```python
 trainer = pde.build_trainer("feedforward", model=small, optimizer="lm", lm=solved,
                             conditions="built_in", **points)
@@ -290,11 +299,13 @@ pinnrl-train --pde heat --arch feedforward --conditions built_in
 ```
 
 1. The loss terms of what is built in are dropped, and their weights with them.
-2. What stays in the loss: Neumann and periodic sides, and the sides of a problem in two or more space dimensions.
-3. For a system it is decided per field: one field's sides can be built in while another's stay in the loss.
+2. What stays in the loss: Neumann sides, and Dirichlet sides of a problem in two or more space dimensions.
+3. For a system the Dirichlet sides are decided per field: one field's can be built in while another's stay in the loss. Periodic inputs are shared by every field, so periodic sides are built in only when every field has them.
 4. The residual is differentiated by autograd. The compiled engine does not cover $g + d\,N_\theta$ yet.
 5. If the initial and boundary data disagree at a corner, the sides hold exactly, the initial line up to that difference, and a warning gives its size.
 6. An equation of third order in $x$ takes three conditions there (KdV: $u$ on the left, $u$ and $u_x$ on the right). With only two given, building them in is reported with a warning: in experiment D10 it made KdV 15 to 190 times less accurate.
+7. With periodic inputs the initial condition has to be periodic itself: $g = u_0$ is not changed. A warning gives the gap between its two faces when it is not.
+8. `model={"periodic": [[column, lo, hi]]}` gives a network periodic inputs by hand, one entry per input column, with the conditions in the loss or built in. `trainer.model.periodic` holds what was set.
 
 On the catalogue's heat problem (a 2 × 24 network, 40 Levenberg–Marquardt steps) the error is 4.2e-05 against 2.1e-04 with the data in the loss (one seed), and a step is cheaper, since the data's rows are gone. In the D10 prototype the same form gains 9 to 40 times on heat under every optimizer tried.
 
@@ -481,7 +492,7 @@ print(f"true     {pde.validate(trainer.model)['l2_error']:.1e}")   # the heat pr
 1. `measured.error` is the map on the nodes, one array per field (time first); `measured.corrected` is the network with it taken off.
 2. Measured against the true error on problems that have an exact solution (3 × 32 networks at several stages of training): within 1 % on heat, with the data in the loss or built in, on a pair of coupled reaction–diffusion equations and on advection–diffusion with periodic sides, at $n = 64$; within 6 % on a travelling Burgers front at $n = 128$. At $n = 64$ the front is not resolved, and `trusted` is `False`.
 3. It takes about 2 s at $n = 64$ and 6 to 9 s at $n = 128$ on one core, both grids included.
-4. For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large. `measured.again` says which: on a travelling Burgers front it is about 1.5 times the relative error, and on a Nagumo front that one network had not yet found (true error 0.44, measured 1.0, `spread` 0.06) it is 0.33. `trusted` does not use it yet (`again=False` skips it; it adds about half of the time).
+4. For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large. `measured.again` says which: on a travelling Burgers front it is about 1.5 times the relative error, and on a Nagumo front that one network had not yet found (true error 0.44, measured 1.0, `spread` 0.06) it is 0.33. `trusted` does not use it (`again=False` skips it; it adds about half of the time). The rule `spread < 0.5 and again < 0.1` was stated and then tested on 144 maps of four nonlinear problems ([D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates)): it removed all 34 false trusts, every one on the Nagumo front, and refused 33 of the 77 maps that were right, most of them on the porous-medium equation, where `again` reads 0.14 to 0.27 with the map within 9 %. So read `again` yourself: every false trust of that test had it at 0.33 or more, and 73 of the 77 good maps under 0.3.
 5. It covers problems in one space dimension and time, of first order in time and up to second order in space, any number of fields, with an initial condition and, per field, Dirichlet values on both sides or periodic sides. Others raise `NotImplementedError`.
 6. The defect equation solved by finite differences after training is in Krasowski et al., *Building Trust in PINNs: Error Estimation through Finite Difference Methods* (2026, [arXiv:2603.15526](https://arxiv.org/abs/2603.15526)), for linear equations with the data built in. Here the equation is linearized about the network, so nonlinear equations and systems are covered, the data's misfit enters as data, and a second grid checks the result.
 

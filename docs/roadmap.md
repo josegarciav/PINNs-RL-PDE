@@ -41,7 +41,7 @@ The package is free and open source, and it has to be easy before it is anything
 | 5 | The packaged defaults | 7 × 128 with layer normalization at a rate of 5e-3: 6.7 % where the `lm` recipe gives 1e-05. `build_trainer(optimizer="lm")` alone did not end its first step | Done for `lm` and `filter`: a 3 × 32 network and the recipe's points. Next: scaled inputs by default, once measured on the catalog; the Adam defaults |
 | 6 | The first command | `pinnrl-train --pde burgers --arch fourier --epochs 2000`: an estimate of 16 minutes, a loss of 9.8e+05 at epoch 2 | Done: `pinnrl-train --pde burgers --optimizer lm --epochs 100` ends at 3e-04 to 7e-04 (three runs), and `--arch` is no longer required. The same command on the packaged heat problem ends at 1e-03, and at 45 % after 30 epochs (2 % with `--normalize`): whether `lm` should scale the inputs on its own is experiment D14 |
 | 7 | The inverse pages disagree | One example keeps the weight decay and clipping that the other page says an inverse run must switch off | Done: an inverse run takes neither unless named, in `build_trainer` and in `pinnrl-train` |
-| 8 | No runnable example of an uncertainty | The function is named and its result is a raw record of tensors | Next |
+| 8 | No runnable example of an uncertainty | The function is named and its result is a raw record of tensors | Done: [Inverse problems](inverse_problems.md#a-parameter-and-its-interval) opens with a parameter and its 90 % interval in twenty lines, and the posterior prints as a line a person can read |
 | 9 | Too many ideas before a result | Two catalogues, three ways to build a problem, two training loops, experiment codes in the README before any code | Done: the README and [Getting started](getting_started.md) open with one example, and a table after it names the one way through and what each other way is for |
 | 10 | Noise | A warning on every inverse run, a Python range in the README that the package does not enforce, a duration printed with 16 digits | Done: the three of them. `pinnrl-train` now ends with the error and the identified values |
 
@@ -116,8 +116,8 @@ u_\theta = g + d\,N_\theta
 $$
 
 - **$g$**: takes the data's values. **$d$**: zero where data are given.
-- **Built in**: the initial line (and $u_t$ for second order in time); Dirichlet sides in one space dimension, both or one, per field.
-- **Still in the loss**: Neumann and periodic sides; sides in two or more space dimensions.
+- **Built in**: the initial line (and $u_t$ for second order in time); Dirichlet sides in one space dimension, both or one, per field; periodic sides in any number of space dimensions, through cosines and sines at the network's inputs.
+- **Still in the loss**: Neumann sides; Dirichlet sides in two or more space dimensions.
 - **Not yet**: the compiled step for $g + d\,N_\theta$; a built-in slope for third-order equations (KdV's third condition); distance functions for sides in more dimensions.
 
 **R2 is in the package, on autograd** ([Training](training.md#options-and-defaults)): `lm: {last_layer: solved}`.
@@ -154,7 +154,7 @@ $$
 - **Behind by three to six orders of magnitude on four**: Burgers (2.4e-04 against 1.6e-08), Allen–Cahn (1.1e-02 against 2.2e-06), Helmholtz and the wave equation.
 - **Level on Poisson; ahead on convection and reaction**, where the published numbers are older.
 - **Inside the package**: `filter` fails on three of four problems as packaged, and the solved last layer blows up on Helmholtz.
-- **What the leaders have and the package lacks**: periodic conditions built into the network's inputs, and optimizers run for tens of thousands of iterations.
+- **What the leaders have and the package lacks**: optimizers run for tens of thousands of iterations. Periodic conditions built into the network's inputs were the other gap, and are in the package since (`conditions="built_in"`; experiment D15 measures them).
 - **Not yet**: the published budgets on a quiet machine, three seeds, times; Korteweg–de Vries and Kuramoto–Sivashinsky.
 
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.

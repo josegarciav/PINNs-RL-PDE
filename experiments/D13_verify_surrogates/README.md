@@ -129,7 +129,29 @@ What follows:
 
 - **`trusted` is not changed by this test.** The rule did not pass as it was stated.
 - **The missing check is on the function, not on the fit**: whether the model has the derivatives the equation uses. With it the rule needs a new test, on models that were not seen here.
-- **`error_map` has the same gap at large errors** and now reports its own `again`. Its rule and test are in `map_again.py`.
+- **`error_map` has the same gap at large errors** and now reports its own `again`. Its rule and test are in `map_again.py`; the result is below.
+
+## The same second measurement for `error_map`, tested
+
+`error_map` solves the same linearized equation on a grid. Its check, `spread`, compares two grids, so it does not see an error too large for the linearization.
+
+- **`again`** (`ErrorMap.again`): the corrected field put back into the equation, with the differences of $e$ the solve used, and measured once more. Zero for a linear equation.
+- **The rule tested**: `trusted` becomes `spread < 0.5 and again < 0.1` when (a) no map is then a false trust, (b) at least one is as it is, and (c) the new rule refuses no more than one in five of the maps that are right as it is. It was written in `map_again.py` and committed before any of these maps was made.
+- **The maps**: four nonlinear problems (the travelling Burgers front, the porous-medium equation, a cubic reaction–diffusion problem, the Nagumo front), 3 × 32 networks after 2 to 60 steps of `lm`, seeds 1 to 3, $n = 64$ and $n = 128$: 144 maps.
+- **ok**: trusted and within 10 % of the true error. **False trust**: trusted and more than 25 % off. **False refusal**: refused and within 10 %.
+
+| 144 maps | As it is (`spread`) | With `again < 0.1` |
+|---|---|---|
+| ok | 77 | 44 |
+| Trusted and 10 to 25 % off | 16 | 0 |
+| False trust | 34 | 0 |
+| False refusal | 8 | 41 |
+| Refused, and off | 9 | 59 |
+
+1. **(a) holds and (b) holds.** The 34 false trusts are all on the Nagumo front, which one network does not find at any of these stages (true error 0.37 to 0.62). The map reads 1.3 to 2.6 times the true error there with `spread` under 0.05, and `again` is 0.33 to 0.48.
+2. **(c) fails: 33 of the 77 good maps are refused**, where the rule allowed one in five. 27 are on the porous-medium equation, where the map is within 9 % of the true error at errors of 1 to 14 % and `again` reads 0.14 to 0.27 (once the second solve blew up, at 4e9). Why it reads that high there was not examined; the solution has a kink at its free boundary. Four are on the Burgers front and two on the Nagumo front.
+3. **Verdict: `trusted` stays `spread < 0.5`, and `again` stays a number that is reported.**
+4. **What a reader can use**: every false trust has `again` at 0.33 or more, and 73 of the 77 good maps have it under 0.3. A threshold of 0.3 would have met all three conditions on these maps (no false trust, 4 good maps refused). It was read off them, so it is a candidate for a new test on other problems, and a reason to look at `again` above about 0.3. It is not a result.
 
 ## What this changes
 

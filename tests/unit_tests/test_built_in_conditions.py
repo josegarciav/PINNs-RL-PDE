@@ -150,9 +150,14 @@ def test_the_data_hold_exactly_and_their_terms_leave_the_loss(name):
     _, sides, initial = PROBLEMS[name]
     pde, trainer = _build(name)
     model = trainer.model
-    assert model.built_in == {"initial": initial, "sides": sides}
+    around = bool(pde.periodic_inputs())  # every field periodic: the inputs are, too
+    want = {"initial": initial, "sides": sides, **({"periodic": True} if around else {})}
+    assert model.built_in == want
     x, t, start, x_lo, x_hi = _points(pde)
     with torch.no_grad():
+        if around:
+            lo, hi = (model(torch.cat([face, t], dim=1)) for face in (x_lo, x_hi))
+            torch.testing.assert_close(lo, hi, atol=1e-12, rtol=0)
         if initial:
             got = model(torch.cat([x, start], dim=1))
             torch.testing.assert_close(got, pde.initial_condition(x, start), atol=1e-12, rtol=0)
@@ -171,7 +176,7 @@ def test_the_data_hold_exactly_and_their_terms_leave_the_loss(name):
     if initial:
         assert losses["initial"] == 0.0
     in_loss = any(
-        kind != "dirichlet" or sides[j] is None
+        (kind != "dirichlet" or sides[j] is None) and not (kind == "periodic" and around)
         for j, conds in enumerate(_conditions(pde))
         for kind in conds
     )
@@ -184,6 +189,138 @@ def _conditions(pde):
     if per_field is None:
         return [pde.boundary_conditions or {}]
     return [per_field.get(f) or {} for f in pde.fields]
+
+
+def _periodic(conditions="built_in", domain=None, precision="float64", start=None, **model):
+    torch.manual_seed(0)
+    domain = domain or DOMAIN
+    lo, hi = domain["x"]
+    pde = CustomPDE(
+        "u_t + u_x - 0.05*u_xx",
+        domain=domain,
+        initial_condition=start or f"sin(2*pi*(x - {lo})/{hi - lo})",
+        boundary_conditions={"periodic": {}},
+    )
+    trainer = pde.build_trainer(
+        "feedforward",
+        model={"hidden_dims": [6, 5], "layer_norm": False, **model},
+        conditions=conditions,
+        num_collocation_points=9,
+        batch_size=9,
+        precision=precision,
+        **SMALL,
+    )
+    return pde, trainer
+
+
+@pytest.mark.parametrize("span", [(0.0, 1.0), (-1.0, 2.0), (0.0, 6.283185307179586)])
+def test_periodic_sides_hold_for_the_value_and_every_derivative(span):
+    """The network sees cos and sin of the coordinate: nothing of u differs on the two faces.
+
+    The third span is 2 pi, which float32 does not hold: the period is made in float64.
+    """
+    pde, trainer = _periodic(domain={"x": span, "t": (0.0, 1.0)})
+    model = trainer.model
+    assert model.periodic == [[0.0, span[0], span[1]]] == pde.periodic_inputs()
+    assert model.model.layers[0].in_features == 3  # t, cos, sin
+    _, t, _, x_lo, x_hi = _points(pde)
+    faces = []
+    for face in (x_lo, x_hi):
+        face = face.clone().requires_grad_(True)
+        u = model(torch.cat([face, t], dim=1))
+        (u_x,) = torch.autograd.grad(u.sum(), face, create_graph=True)
+        (u_xx,) = torch.autograd.grad(u_x.sum(), face)
+        faces.append((u.detach(), u_x.detach(), u_xx))
+    for lo, hi in zip(*faces, strict=True):
+        torch.testing.assert_close(lo, hi, atol=1e-11, rtol=0)
+    assert float(pde._boundary_loss(model).detach()) == 0.0
+
+
+def test_a_start_that_is_not_periodic_is_reported():
+    with pytest.warns(UserWarning, match="initial condition is not periodic"):
+        _periodic(start="x")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _periodic()
+
+
+def test_periodic_sides_hold_in_two_space_dimensions():
+    torch.manual_seed(0)
+    pde = CustomPDE(
+        "u_t - 0.1*(u_xx + u_yy)",
+        domain={"x": (0.0, 1.0), "y": (-1.0, 1.0), "t": (0.0, 1.0)},
+        initial_condition="sin(2*pi*x)*cos(pi*y)",
+        boundary_conditions={"periodic": {}},
+    )
+    trainer = pde.build_trainer(
+        "feedforward", model={"hidden_dims": [6, 5]}, conditions="built_in", precision="float64"
+    )
+    model = trainer.model
+    assert model.periodic == [[0.0, 0.0, 1.0], [1.0, -1.0, 1.0]]
+    assert model.built_in == {"initial": True, "sides": [None], "periodic": True}
+    z = torch.rand(20, 3, dtype=torch.float64)
+    for axis, (lo, hi) in enumerate([(0.0, 1.0), (-1.0, 1.0)]):
+        a, b = z.clone(), z.clone()
+        a[:, axis], b[:, axis] = lo, hi
+        with torch.no_grad():
+            torch.testing.assert_close(model(a), model(b), atol=1e-12, rtol=0)
+    xc, tc = (v.double() for v in pde.generate_collocation_points(9))
+    assert float(pde.compute_loss(model, xc, tc)["boundary"]) == 0.0
+
+
+def test_periodic_inputs_need_the_option_and_every_field():
+    """In the loss by default; and a field with other sides keeps the loss terms of all."""
+    pde, trainer = _periodic(conditions="loss")
+    assert trainer.model.periodic is None and trainer.model.built_in is None
+    assert float(pde._boundary_loss(trainer.model).detach()) > 0.0
+    mixed, trainer = _build("conditions per field")  # u dirichlet, v periodic
+    assert mixed.periodic_inputs() == [] and trainer.model.periodic is None
+    assert "periodic" not in trainer.model.built_in
+    assert from_catalog("heat").periodic_inputs() == []  # dirichlet
+
+
+def test_periodic_inputs_named_by_hand_leave_the_loss_as_it_is():
+    """``model={"periodic": ...}`` with the conditions in the loss: the terms stay, and vanish."""
+    pde, trainer = _periodic(conditions="loss", periodic=[[0, 0.0, 1.0]])
+    model = trainer.model
+    assert model.periodic == [[0.0, 0.0, 1.0]] and model.built_in is None
+    assert float(pde._boundary_loss(model).detach()) < 1e-24
+    with pytest.raises(ValueError, match="lo < hi"):
+        _periodic(conditions="loss", periodic=[[0, 1.0, 1.0]])
+    with pytest.raises(ValueError, match="columns"):
+        _periodic(conditions="loss", periodic=[[2, 0.0, 1.0]])
+
+
+def test_the_compiled_kernel_stands_aside_for_periodic_inputs():
+    pde, trainer = _periodic(conditions="loss", precision="float32", periodic=[[0, 0.0, 1.0]])
+    model = trainer.model
+    assert model.native_values and not pde.native_active(model)
+    assert model.jets(torch.rand(7, 2)) is None
+    out = trainer.train_steps(num_steps=40)  # past the evaluation where a step would compile
+    assert all(torch.isfinite(torch.tensor(out["loss"])))
+    lo, hi = torch.tensor([[0.0, 0.3]]), torch.tensor([[1.0, 0.3]])
+    torch.testing.assert_close(model(lo), model(hi), atol=1e-5, rtol=0)
+
+
+def test_the_measured_error_of_a_periodic_network_is_periodic():
+    from pinnrl.analysis import error_fit
+
+    torch.manual_seed(0)
+    pde = CustomPDE(
+        "u_t - alpha*u_xx",
+        domain=DOMAIN,
+        parameters={"alpha": 0.1},
+        initial_condition="sin(2*pi*x)",
+        boundary_conditions={"periodic": {}},
+        exact_solution="exp(-4*alpha*pi^2*t)*sin(2*pi*x)",
+    )
+    trainer = pde.build_trainer(optimizer="lm", conditions="built_in")
+    trainer.train_steps(num_steps=4, resample_every=2)
+    fit = error_fit(pde, trainer.model, features=300, n_points=600)
+    assert fit.relative_error == pytest.approx(pde.validate(trainer.model)["l2_error"], rel=0.2)
+    lo, hi = fit.points[:50].clone(), fit.points[:50].clone()
+    lo[:, 0], hi[:, 0] = 0.0, 1.0
+    torch.testing.assert_close(fit.at(lo), fit.at(hi), atol=1e-10, rtol=0)
 
 
 def test_the_velocity_of_a_second_order_problem_holds_too():
@@ -317,6 +454,8 @@ def test_a_run_from_the_command_line_path_reloads_with_its_conditions(tmp_path):
         base = yaml.safe_load(f)
     config = build_config_dict(base, "heat", "feedforward", epochs=2, conditions="built_in")
     assert config["model"]["conditions"] == "built_in"
+    assert config["model"]["periodic"] == [[0.0, 0.0, 2.0]]  # the packaged heat is periodic
+    assert "periodic" not in build_config_dict(base, "heat", "feedforward")["model"]
     config["training"].update({"num_collocation_points": 32, "batch_size": 32})
     config["model"]["hidden_dims"] = [6, 5]
     config["paths"]["results_dir"] = str(tmp_path)
@@ -324,6 +463,9 @@ def test_a_run_from_the_command_line_path_reloads_with_its_conditions(tmp_path):
     run_dir = next(p for p in tmp_path.iterdir() if p.is_dir())
     pde, model, _ = load_run(run_dir)
     assert model.built_in["initial"] and model.conditions is not None
+    assert model.built_in["periodic"] and model.periodic == [[0.0, 0.0, 2.0]]
+    faces = torch.tensor([[0.0, 0.4], [2.0, 0.4]])
+    torch.testing.assert_close(model(faces[:1]), model(faces[1:]), atol=1e-6, rtol=0)
     x = torch.rand(9, 1)
     start = torch.full_like(x, float(pde.time_domain[0]))
     torch.testing.assert_close(

@@ -75,8 +75,22 @@ class _BuiltIn:
 
 
 def _holds(model: Any, what: str) -> Any:
-    """What ``model`` holds exactly of ``what`` (``"initial"`` or ``"sides"``), if anything."""
+    """What ``model`` holds exactly of ``what`` (``"initial"``, ``"sides"``, ``"periodic"``)."""
     return (getattr(model, "built_in", None) or {}).get(what)
+
+
+def periodic_sides(boundary_conditions: Any) -> bool:
+    """Whether ``boundary_conditions`` asks for periodic sides and nothing else, for every field.
+
+    Takes the shared form (``{"periodic": {}}``) and the one per field
+    (``{"u": {"periodic": {}}, "v": {"periodic": {}}}``).
+    """
+    conditions = dict(boundary_conditions or {})
+    if not conditions:
+        return False
+    if set(conditions) <= {"dirichlet", "neumann", "periodic"}:
+        return set(conditions) == {"periodic"}
+    return all(isinstance(c, Mapping) and set(c) == {"periodic"} for c in conditions.values())
 
 
 class PDEBase:
@@ -598,12 +612,18 @@ class PDEBase:
         - **The sides**, in one space dimension, per field with a dirichlet value ``b``:
           both faces, ``g += (1 - xi) (b_lo - g_lo) + xi (b_hi - g_hi)`` and ``d *= 4 xi (1 - xi)``;
           one face (an inlet), ``g += b_lo - g_lo`` and ``d *= xi``.
-        - Everything else (neumann and periodic sides, sides in two or more space
-          dimensions) stays in the loss.
+        - **Periodic sides**, in any number of space dimensions, when ``model`` was built
+          with periodic inputs on those axes (``model.periodic``, which
+          ``build_trainer(conditions="built_in")`` sets from :meth:`periodic_inputs`): the
+          network sees ``cos`` and ``sin`` of each periodic coordinate, so ``u`` and all its
+          derivatives agree on the two faces. Nothing is added to ``g`` or ``d``.
+        - Everything else (neumann sides, dirichlet sides in two or more space dimensions)
+          stays in the loss.
 
         The loss terms of what is built in are dropped: no weight balances them against
         the equation. Returns what was built in, ``{"initial": bool, "sides": [...]}`` with
-        per field ``None`` or ``(lower face, upper face)``; ``model.built_in`` keeps it.
+        per field ``None`` or ``(lower face, upper face)``, and ``"periodic": True`` when the
+        periodic sides hold; ``model.built_in`` keeps it.
 
         Raises:
             ValueError: When the problem has nothing that can be built in.
@@ -625,19 +645,72 @@ class PDEBase:
                 b_lo, b_hi = self._dirichlet_values(options, x_lo, x_hi, t)
                 if b_lo is not None or b_hi is not None:
                     sides[j] = (options, b_lo is not None, b_hi is not None)
-        if not initial and not any(sides):
+        wanted = self.periodic_inputs()
+        has = getattr(model, "periodic", None) or []
+        periodic = bool(wanted) and all(
+            any(
+                int(row[0]) == int(axis) and math.isclose(row[1], lo) and math.isclose(row[2], hi)
+                for row in has
+            )
+            for axis, lo, hi in wanted
+        )
+        if not initial and not any(sides) and not periodic:
             raise ValueError(
                 f"{type(self).__name__}: nothing to build in. It needs an initial condition, "
-                "or dirichlet values on the sides of a problem in one space dimension."
+                "dirichlet values on the sides of a problem in one space dimension, or "
+                "periodic sides and a network with periodic inputs."
             )
         model.conditions = _BuiltIn(self, initial, sides)
         model.built_in = {
             "initial": initial,
             "sides": [None if side is None else side[1:] for side in sides],
         }
+        if periodic:
+            model.built_in["periodic"] = True
+            if initial:
+                self._warn_if_the_start_is_not_periodic(wanted)
         if initial and any(sides):
             self._warn_if_corners_disagree(model)
         return model.built_in
+
+    def periodic_inputs(self) -> list[list[float]]:
+        """``[column, lo, hi]`` for every space axis, when every field's sides are periodic.
+
+        What ``PINNModel`` takes as ``periodic`` to hold those sides exactly; empty when a
+        field has any other condition, or none.
+        """
+        per_field = getattr(self, "_conditions_per_field", None)
+        conditions = per_field() if per_field is not None else self.boundary_conditions
+        if not periodic_sides(conditions):
+            return []
+        physical = int(getattr(self, "_n_physical", self.dimension))
+        return [
+            [float(axis), float(lo), float(hi)]
+            for axis, (lo, hi) in enumerate(list(self.domain)[:physical])
+        ]
+
+    def _warn_if_the_start_is_not_periodic(self, wanted: list[list[float]]) -> None:
+        """Periodic inputs make the network periodic; ``u0`` has to be so on its own."""
+        dim = int(self.dimension)
+        gen = torch.Generator().manual_seed(0)
+        lo = torch.tensor([float(b[0]) for b in self.domain])
+        hi = torch.tensor([float(b[1]) for b in self.domain])
+        x = (lo + (hi - lo) * torch.rand(64, dim, generator=gen)).to(self.device)
+        t = torch.full((64, 1), float(self.time_domain[0]), device=self.device)
+        assert self.initial_condition is not None
+        for axis, a, b in wanted:
+            x_lo, x_hi = x.clone(), x.clone()
+            x_lo[:, int(axis)], x_hi[:, int(axis)] = a, b
+            with torch.no_grad():
+                u_lo, u_hi = self.initial_condition(x_lo, t), self.initial_condition(x_hi, t)
+            gap = float((u_lo - u_hi).abs().max())
+            if gap > 1e-5 * max(1.0, float(u_lo.abs().max())):
+                warnings.warn(
+                    f"The initial condition is not periodic: it differs by up to {gap:.2g} "
+                    f"between the two faces of space axis {int(axis)}. The network's part of "
+                    "u = g + d N is periodic; the solution is, only where the initial data are.",
+                    stacklevel=4,
+                )
 
     def _warn_if_corners_disagree(self, model: Any) -> None:
         """The sides are exact; the initial line is, when the data agree at the corners."""
@@ -716,10 +789,11 @@ class PDEBase:
     def _boundary_loss(self, model: torch.nn.Module) -> torch.Tensor:
         """Mean loss over every configured condition on every face."""
         held = (_holds(model, "sides") or [None])[0] is not None  # dirichlet built in
+        around = bool(_holds(model, "periodic"))  # periodic inputs: those sides hold
         kinds = {
             kind: options
             for kind, options in (self.boundary_conditions or {}).items()
-            if not (held and kind == "dirichlet")
+            if not (held and kind == "dirichlet") and not (around and kind == "periodic")
         }
         if not kinds:
             return torch.tensor(0.0, device=self.device)
