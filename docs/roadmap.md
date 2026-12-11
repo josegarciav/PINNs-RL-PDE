@@ -42,7 +42,7 @@ The package is free and open source, and it has to be easy before it is anything
 | 6 | The first command | `pinnrl-train --pde burgers --arch fourier --epochs 2000`: an estimate of 16 minutes, a loss of 9.8e+05 at epoch 2 | Done: `pinnrl-train --pde burgers --optimizer lm --epochs 100` ends at 3e-04 to 7e-04 (three runs), and `--arch` is no longer required. The same command on the packaged heat problem ends at 1e-03, and at 45 % after 30 epochs (2 % with `--normalize`): whether `lm` should scale the inputs on its own is experiment D14 |
 | 7 | The inverse pages disagree | One example keeps the weight decay and clipping that the other page says an inverse run must switch off | Done: an inverse run takes neither unless named, in `build_trainer` and in `pinnrl-train` |
 | 8 | No runnable example of an uncertainty | The function is named and its result is a raw record of tensors | Next |
-| 9 | Too many ideas before a result | Two catalogues, three ways to build a problem, two training loops, experiment codes in the README before any code | Next |
+| 9 | Too many ideas before a result | Two catalogues, three ways to build a problem, two training loops, experiment codes in the README before any code | Done: the README and [Getting started](getting_started.md) open with one example, and a table after it names the one way through and what each other way is for |
 | 10 | Noise | A warning on every inverse run, a Python range in the README that the package does not enforce, a duration printed with 16 digits | Done: the three of them. `pinnrl-train` now ends with the error and the identified values |
 
 ## Research bets: accuracy per second

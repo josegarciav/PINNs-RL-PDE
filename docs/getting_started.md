@@ -62,6 +62,17 @@ Adam on the packaged Fourier-feature network is the other route: `pde.build_trai
 
 See [Custom equations](custom_equations.md) for systems, ODEs, callables and the YAML form.
 
+### One way through, and the others
+
+The example above is the way to start. The package has other ways for three of its four steps; each has one use, and none is needed before it:
+
+| Step | Start with | The others, and their use |
+|---|---|---|
+| The problem | `CustomPDE("u_t - alpha*u_xx", ...)`: your equation as text | `from_catalog("kdv_soliton")`: one of 43 ready problems, 29 with an exact solution ([the catalogue](custom_equations.md#the-catalogue)). The ten [shipped equations](equations.md) of `config.yaml`: what `pinnrl-train --pde` and the dashboard run |
+| The trainer | `pde.build_trainer(optimizer="lm")` | `PDETrainer(model, pde, config)` on pieces built by hand ([below](#the-pieces-underneath)) |
+| Training | `trainer.train_steps(num_steps=100, resample_every=5)`: the steps and nothing else | `trainer.train()`: epochs with validation, early stopping, checkpoints and a run folder, for long Adam runs and the dashboard. `trainer.train_windows(...)`: the time domain in growing windows ([Time-marching](training.md#time-marching)) |
+| The grade | `pde.validate(model)` with an exact solution, `error_fit(pde, model)` without one | [`error_map`](training.md#measuring-the-error-without-the-exact-solution): the same measurement by a coarse classical solve, for equations of first order in time in one space dimension |
+
 ## From the command line
 
 ```bash

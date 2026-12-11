@@ -57,7 +57,7 @@ pinnrl-train --pde heat_2d --arch fourier --adaptive-weights lrw
 ```
 
 - Each run is saved in `./runs/<timestamp>_<PDE display name>_<arch>_<rl|no_rl>/`.
-- A Well run has the dataset name in place of the PDE (see [Getting started](getting_started.md#first-run-from-the-command-line)).
+- A Well run has the dataset name in place of the PDE (see [Datasets](datasets.md)).
 - Early-stopping `patience` is counted in epochs. Validation runs every `validation_frequency` epochs.
 
 ### Options and defaults

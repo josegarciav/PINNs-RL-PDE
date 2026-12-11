@@ -41,7 +41,7 @@ print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")   # 5
 - **`model`**: overrides the architecture block, e.g. `model={"hidden_dims": [64, 64, 64, 64], "layer_norm": False}`.
 - **Collocation point**: a point where the residual is evaluated.
 
-You can equally build a `PINNModel` and `PDETrainer` yourself, as in [Getting started](getting_started.md#python-api).
+You can equally build a `PINNModel` and `PDETrainer` yourself, as in [Getting started](getting_started.md#the-pieces-underneath).
 
 ## Notation
 
