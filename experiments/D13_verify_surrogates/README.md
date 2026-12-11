@@ -91,9 +91,49 @@ Counts by the ratio. "Small" is a true error of 3 % or less.
 
 2. **`error_map`, the grid-based measurement, on the same 222 rows:** 92 right, 11 trusted and 10 to 25 % off, 11 false trusts, 19 false refusals, 89 refused. Every one of its false trusts is on a ReLU network or a grid solution. On the shock its numbers blow up (it refuses them).
 
+## The second measurement, tested on these models
+
+After the result above, `error_fit` was given a second measurement: the network with its measured error taken off is measured the same way, on other points with other features.
+
+- **`again`**: the size of that second error over the first, $\lVert e_2 \rVert / \lVert e \rVert$ (`ErrorFit.again`).
+- **The rule tested**: trusted when `again` and `moved` are both under 0.1. It was written in `again.py` and committed before any model of this experiment was measured with it.
+- **Pass**: no measurement trusted while more than 25 % off by the ratio, at any error size, the ReLU and grid models included.
+- **Out of sample**: the threshold 0.1 was chosen on the networks of experiment D11. No model here was used for it.
+
+275 measurements: every kept stop of the 47 model files and the grid models, as handed over (`again_table.py`).
+
+| Rule | Trusted | Within 10 % | 10 to 25 % off | False trust | Within 10 % and refused |
+|---|---|---|---|---|---|
+| As it was: `left`, `moved` | 231 | 202 | 18 | 11 | 8 |
+| Tested: `again`, `moved` | 193 | 191 | 0 | 2 | 19 |
+
+1. **The rule fails its test.** Two false trusts remain, both on the ReLU network fitted to the heat solution: 3.2 and 191 times the true error, with `again` at 0.05 and 0.03.
+2. **The second measurement takes the same derivatives as the first.** The second derivative of a ReLU network is zero wherever it exists, so the residual computed from it is not that of the function, in either round. No check built on that residual can see it.
+3. **On the other models it removes every false trust.** These counts were made after the result was seen; they are not the test.
+
+    | 263 measurements, not ReLU | As it was | `again`, `moved` |
+    |---|---|---|
+    | False trust | 9 | 0 |
+    | Trusted and 10 to 25 % off | 16 | 0 |
+    | Worst trusted measurement, by the ratio | 3.1 times | 7.5 % off |
+    | Worst trusted measurement, by the field | 2.5 | 0.11 |
+    | Within 10 % and refused | 8 | 18 |
+    | Trusted at a true error of 3 % or less (168) | 135 | 133 |
+
+    Refused now: the shock at errors of 0.10 to 0.31, sine-Gordon at 0.27 and 0.29, and both grid solutions.
+4. **The cost is 10 more refusals of a size that was right.** In the 18, the size is within 10 % and 10 to 39 % of the field is not: `again` under 0.1 asks for the field, which is more than the size.
+5. **`again` follows the field error.** Over the 134 of those measurements with `again` above 0.01, the field error over `again` has a median of 1.02 (0.65 to 3.4 for nine in ten).
+6. **In double precision** (261 copies) the result is the same: the two ReLU false trusts, none on the other models, and 35 within 10 % refused (20 as it was), because `moved` is no longer blind there.
+
+What follows:
+
+- **`trusted` is not changed by this test.** The rule did not pass as it was stated.
+- **The missing check is on the function, not on the fit**: whether the model has the derivatives the equation uses. With it the rule needs a new test, on models that were not seen here.
+- **`error_map` has the same gap at large errors** and now reports its own `again`. Its rule and test are in `map_again.py`.
+
 ## What this changes
 
-1. **The flag needs a test of the linearization.** A candidate is measured in the trust study of experiment D11: apply the correction, measure again, and compare the two sizes.
+1. **The flag needs a test of the linearization.** A candidate is measured in the trust study of experiment D11: apply the correction, measure again, and compare the two sizes. Tested on these models [above](#the-second-measurement-tested-on-these-models): it removes every false trust but those of the ReLU network.
 2. **A size guard is the cheap part of that.** Refusing every measured error above 10 % removes the shock, sine-Gordon and ReLU false trusts. It does not remove the two on the grid solution, where the measured error is 3 to 5 %.
 3. **`moved` should be computed in double precision** or say when it could not be computed.
 4. **The documentation's claim needs its limits stated:** smooth models, a true error of a few per cent or less, no shock thinner than the features.
@@ -113,5 +153,8 @@ Counts by the ratio. "Small" is a true error of 3 % or less.
 | `common.py` | The networks, the two training loops, the measurement |
 | `run.py CASE SEED` | One case; writes `results/CASE_SEED.json` and keeps the model states |
 | `table.py` | Every row and the counts above |
+| `again.py all PART OF`, `again.py grid` | The second measurement on every kept state; states the rule it tests |
+| `again_table.py [--rows] [--float64]` | The counts of that test, by the ratio and by the field |
+| `map_again.py` | The same question for `error_map`: its rule, its networks and its table |
 | `probe.py spectrum STATES STEP` | The singular values between the two cuts, single and double precision |
 | `vary.py`, `second_order.py` | Variations of the fit on a kept state, and the size of the dropped second-order terms (not run) |

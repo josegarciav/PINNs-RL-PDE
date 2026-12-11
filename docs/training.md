@@ -366,7 +366,7 @@ import torch
 
 from pinnrl import CustomPDE
 
-pde = CustomPDE(
+front = CustomPDE(
     "u_t - u_xx - u*(1 - u)*(u - a)",
     domain={"x": (0.0, 60.0), "t": (0.0, 40.0)},
     parameters={"a": 0.25, "x0": 20.0, "c": 0.5 / math.sqrt(2)},
@@ -375,11 +375,11 @@ pde = CustomPDE(
     exact_solution="1/(1 + exp((x - x0 - c*t)/sqrt(2)))",
     name="Nagumo front",
 )
-solution = pde.march(windows=4, steps=25, model={"hidden_dims": [16, 16]}, points=500, say=print)
+solution = front.march(windows=4, steps=25, model={"hidden_dims": [16, 16]}, points=500, say=print)
 
 print(solution.edges)                                        # [0.0, 10.0, 20.0, 30.0, 40.0]
 print([f"{row['error']:.1e}" for row in solution.history])   # the error in each window
-print(f"{pde.validate(solution)['l2_error']:.1e}")           # the error over the whole time domain
+print(f"{front.validate(solution)['l2_error']:.1e}")         # the error over the whole time domain
 print(solution(torch.tensor([[25.0, 10.0], [25.0, 30.0]])))  # the field at two points (x, t)
 ```
 
@@ -466,6 +466,7 @@ $$
 - **The data of $e$**: $u_\theta$ minus the given values on the initial line and the sides. On periodic sides, the network's own jump from one end to the other.
 - **The solve**: second-order finite differences on $n \times n$ cells, the trapezoid rule in time, one sparse system. It is linear even when the equation is not.
 - **The check**: the same solve on $n/2$ cells. `spread` is the difference of the two over the size of the error; the map is `trusted` under 0.5.
+- **Measured again**: the corrected field $u_\theta - e$ is put back into the equation, with the differences of $e$ the solve used, and measured the same way. `again` is the size of that second error over the first: zero for a linear equation, of second order in the error for a nonlinear one.
 
 ```python
 from pinnrl.analysis import error_map
@@ -480,7 +481,7 @@ print(f"true     {pde.validate(trainer.model)['l2_error']:.1e}")   # the heat pr
 1. `measured.error` is the map on the nodes, one array per field (time first); `measured.corrected` is the network with it taken off.
 2. Measured against the true error on problems that have an exact solution (3 × 32 networks at several stages of training): within 1 % on heat, with the data in the loss or built in, on a pair of coupled reaction–diffusion equations and on advection–diffusion with periodic sides, at $n = 64$; within 6 % on a travelling Burgers front at $n = 128$. At $n = 64$ the front is not resolved, and `trusted` is `False`.
 3. It takes about 2 s at $n = 64$ and 6 to 9 s at $n = 128$ on one core, both grids included.
-4. For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large.
+4. For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large. `measured.again` says which: on a travelling Burgers front it is about 1.5 times the relative error, and on a Nagumo front that one network had not yet found (true error 0.44, measured 1.0, `spread` 0.06) it is 0.33. `trusted` does not use it yet (`again=False` skips it; it adds about half of the time).
 5. It covers problems in one space dimension and time, of first order in time and up to second order in space, any number of fields, with an initial condition and, per field, Dirichlet values on both sides or periodic sides. Others raise `NotImplementedError`.
 6. The defect equation solved by finite differences after training is in Krasowski et al., *Building Trust in PINNs: Error Estimation through Finite Difference Methods* (2026, [arXiv:2603.15526](https://arxiv.org/abs/2603.15526)), for linear equations with the data built in. Here the equation is linearized about the network, so nonlinear equations and systems are covered, the data's misfit enters as data, and a second grid checks the result.
 
@@ -513,7 +514,7 @@ $$
 from pinnrl.analysis import error_fit
 
 fit = error_fit(pde, trainer.model)
-print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.trusted}")   # the same 3.6e-03
+print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.trusted}")   # the same size as the map's
 ```
 
 1. `fit.error` is the error on `fit.points`; `fit.at(points)` gives it anywhere and `fit.corrected(points)` is the network with it taken off.
@@ -543,11 +544,12 @@ print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.tru
     | Where | What happens |
     |---|---|
     | A true error of 0.2 to 0.3 on a shock or on sine-Gordon | Trusted and 40 % high. `left` and `moved` check the linear solve, not whether the error is small enough for it (point 5) |
-    | ReLU networks, and a grid solution drawn through its nodes | Trusted and up to 190 times off. Their second derivative is not that of a smooth function |
+    | ReLU networks, and a grid solution drawn through its nodes | Trusted and up to 190 times off. Their second derivative is not that of a smooth function. `fit.jumps` (and `measured.jumps`) reads about 1 on such a model and under 0.004 on a smooth one: along straight lines it compares the change of a derivative with the integral of the next |
     | Some single-precision models | `moved` reads exactly 0: rounding leaves no singular value under the cut, so the check is off |
 
     It also refuses where it need not, or reads high: a shock thinner than the features at small errors, and some networks with Fourier features.
-7. The method is of a published kind. Measuring a network's error from its residual: Ainsworth and Dong (2021, *SIAM J. Sci. Comput.* 43), by a second network for the error; Hillebrecht and Unger (2022, [arXiv:2210.03426](https://arxiv.org/abs/2210.03426)), as a certified bound. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Features of the network's output appear, as local functions, in the correctors of Dang, Wang and Jiang (2024, [arXiv:2408.17225](https://arxiv.org/abs/2408.17225)) and of Weng, Mao and Shen (2025, [arXiv:2502.17203](https://arxiv.org/abs/2502.17203)). `moved` is the quantity of the quasi-optimality rule for choosing a truncation (Bauer and Reiß, [arXiv:0710.1045](https://arxiv.org/abs/0710.1045)). Here they are one solve, used as a measurement, with `left` and `moved` deciding whether to believe it.
+7. A second measurement, `fit.again`, was tested as the rule on those models: trusted when `again` and `moved` are under 0.1. It removed every false trust but the two of the ReLU network (9 of 11) and every trusted measurement that was 10 to 25 % off, and refused 19 sizes that were within 10 % (8 before). The rule had been fixed with "no false trust" as its pass mark, so it failed and `trusted` is unchanged. The rule with `jumps` added is under test on models not seen before.
+8. The method is of a published kind. Measuring a network's error from its residual: Ainsworth and Dong (2021, *SIAM J. Sci. Comput.* 43), by a second network for the error; Hillebrecht and Unger (2022, [arXiv:2210.03426](https://arxiv.org/abs/2210.03426)), as a certified bound. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Features of the network's output appear, as local functions, in the correctors of Dang, Wang and Jiang (2024, [arXiv:2408.17225](https://arxiv.org/abs/2408.17225)) and of Weng, Mao and Shen (2025, [arXiv:2502.17203](https://arxiv.org/abs/2502.17203)). `moved` is the quantity of the quasi-optimality rule for choosing a truncation (Bauer and Reiß, [arXiv:0710.1045](https://arxiv.org/abs/0710.1045)). Here they are one solve, used as a measurement, with `left` and `moved` deciding whether to believe it.
 
 ## Choosing settings
 

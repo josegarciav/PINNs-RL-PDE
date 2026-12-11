@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes a new user from installation to a first trained PINN, on the command line and in Python.
+This page takes a new user from installation to a first trained PINN, in Python and on the command line.
 
 ## Install
 
@@ -18,7 +18,51 @@ pip install pinnrl            # or: uv add pinnrl
 | `pinnrl[notebooks]` | Jupyter, for the tutorial notebooks in the repository |
 | `pinnrl[docs]`, `pinnrl[dev]` | Building these docs; tests and linters |
 
-## First run from the command line
+## A first result in Python
+
+Write the equation as text. Here it is the heat equation with diffusivity $\alpha = 0.1$ and a known exact solution $u^*$:
+
+$$
+u_t - \alpha\, u_{xx} = 0, \qquad u(x, 0) = \sin(2\pi x), \qquad u^*(x, t) = e^{-4\alpha\pi^2 t}\sin(2\pi x)
+$$
+
+- **`CustomPDE`**: builds the problem from the text.
+- **`build_trainer`**: builds a trainer with the packaged defaults. With `optimizer="lm"` (Levenberg–Marquardt) they are a 3 × 32 network and 2,000 points.
+- **`train_steps`**: takes that many steps, drawing new points every `resample_every`.
+
+```python
+from pinnrl import CustomPDE
+
+pde = CustomPDE("u_t - alpha*u_xx", domain={"x": (0, 1), "t": (0, 1)}, parameters={"alpha": 0.1},
+                initial_condition="sin(2*pi*x)", boundary_conditions={"periodic": {}},
+                exact_solution="exp(-4*alpha*pi^2*t)*sin(2*pi*x)")
+trainer = pde.build_trainer(optimizer="lm")
+trainer.train_steps(num_steps=100, resample_every=5)
+print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")   # 1e-04 to 3e-04, by the seed
+```
+
+`validate` returns four metrics:
+
+- **`l2_error`**: the relative L2 error $\lVert u - u^* \rVert / \lVert u^* \rVert$ of the network $u$ against the exact solution $u^*$.
+- **`mse`, `max_error`, `mean_error`**: the mean squared, maximum and mean errors.
+
+The error can also be measured from the equation alone, for a problem without an exact solution:
+
+```python
+from pinnrl.analysis import error_fit
+
+fit = error_fit(pde, trainer.model)
+print(f"measured: {fit.relative_error:.2e}, trusted: {fit.trusted}")
+```
+
+- **`error_fit`**: solves the equation for the network's error, by least squares. See [Training](training.md#measuring-the-error-without-the-exact-solution).
+- **`trusted`**: whether the measurement passed its own checks. When it is `False`, do not use the number.
+
+Adam on the packaged Fourier-feature network is the other route: `pde.build_trainer(num_epochs=3000)` and `trainer.train()`. It reports each epoch, validates, stops early and writes checkpoints; on this problem it is slower and ends near 1 %. [Training](training.md) compares the optimizers.
+
+See [Custom equations](custom_equations.md) for systems, ODEs, callables and the YAML form.
+
+## From the command line
 
 ```bash
 pinnrl-train --pde burgers --arch fourier --epochs 2000 --device cpu
@@ -52,34 +96,9 @@ pinnrl-dashboard --port 8051 --no-browser
 
 The [dashboard](dashboard.md) configures and launches runs, shows the solution and residual surfaces as training proceeds, and compares finished runs.
 
-## Python API
+## The pieces underneath
 
-The shortest route is your equation as text. Here it is the heat equation with diffusivity $\alpha = 0.1$ and a known exact solution $u^*$:
-
-$$
-u_t - \alpha\, u_{xx} = 0, \qquad u(x, 0) = \sin(2\pi x), \qquad u^*(x, t) = e^{-4\alpha\pi^2 t}\sin(2\pi x)
-$$
-
-- **`CustomPDE`**: builds the problem from the text.
-- **`build_trainer`**: builds a trainer with the packaged defaults. With `optimizer="lm"` (Levenberg–Marquardt) they are a 3 × 32 network and 2,000 points.
-- **`train_steps`**: takes that many steps, drawing new points every `resample_every`.
-
-```python
-from pinnrl import CustomPDE
-
-pde = CustomPDE("u_t - alpha*u_xx", domain={"x": (0, 1), "t": (0, 1)}, parameters={"alpha": 0.1},
-                initial_condition="sin(2*pi*x)", boundary_conditions={"periodic": {}},
-                exact_solution="exp(-4*alpha*pi^2*t)*sin(2*pi*x)")
-trainer = pde.build_trainer(optimizer="lm")
-trainer.train_steps(num_steps=100, resample_every=5)
-print(f"relative L2 error: {pde.validate(trainer.model)['l2_error']:.2e}")   # 1e-04 to 3e-04, by the seed
-```
-
-Adam on the packaged Fourier-feature network is the other route: `pde.build_trainer(num_epochs=3000)` and `trainer.train()`. It reports each epoch, validates, stops early and writes checkpoints; on this problem it is slower and ends near 1 %. [Training](training.md) compares the optimizers.
-
-See [Custom equations](custom_equations.md) for systems, ODEs, callables and the YAML form.
-
-The same pieces, spelled out: a shipped PDE class (`HeatEquation`) with its `PDEConfig`, a `PINNModel` and a `PDETrainer`.
+`build_trainer` puts three pieces together: a problem, a network and a trainer. To set each one yourself, here with a shipped PDE class (`HeatEquation`) and its `PDEConfig`, a `PINNModel` and a `PDETrainer`:
 
 ```python
 import torch
@@ -129,11 +148,6 @@ PDETrainer(model, pde, config=config, device=device).train(progress=False)
 metrics = pde.validate(model)
 print(f"relative L2 error: {metrics['l2_error']:.2e}")
 ```
-
-`validate` returns four metrics:
-
-- **`l2_error`**: the relative L2 error $\lVert u - u^* \rVert / \lVert u^* \rVert$ of the network $u$ against the exact solution $u^*$.
-- **`mse`, `max_error`, `mean_error`**: the mean squared, maximum and mean errors.
 
 ## Next
 

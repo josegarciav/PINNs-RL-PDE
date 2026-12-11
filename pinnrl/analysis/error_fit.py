@@ -77,6 +77,7 @@ from typing import Any
 
 import torch
 
+from pinnrl.analysis._jumps import derivative_jumps
 from pinnrl.training.least_squares import Linearization
 
 
@@ -174,6 +175,10 @@ class ErrorFit:
         again: The error of the network with ``error`` taken off, measured the same way on
             other points with other features, over the first: ``|e_2| / |e|``. About the
             share of ``error`` that is wrong, at every point.
+        jumps: The share of a derivative's change along straight lines that the next
+            derivative does not account for, for the highest derivatives the loss uses.
+            Zero for a smooth model; about 1 for a ReLU network in an equation of second
+            order, whose residual by automatic differentiation is not the function's.
         trusted: ``left`` and ``moved`` are below the tolerance.
         scale: The scale of the features that was kept.
         output_features: The fit that was kept is the second one, whose features also take
@@ -195,6 +200,7 @@ class ErrorFit:
     tried: dict[float, float] = field(default_factory=dict)
     moved: float = 0.0
     again: float = 0.0
+    jumps: float = 0.0
     output_features: bool = False
     tried_output: dict[float, float] = field(default_factory=dict)
     _corrected: Any = field(default=None, repr=False)
@@ -301,6 +307,11 @@ def error_fit(
         sample = torch.cat([x, t], dim=1).to(device, dtype)
         with torch.no_grad():
             solution = model(sample)
+        # Does the model have the derivatives the loss takes? (on the model itself)
+        direct = Linearization(pde, model)
+        direct._find_structure(x[:64], t[:64])
+        used = {alpha for alphas in direct._structure.values() for alpha in alphas}
+        jumps = derivative_jumps(direct, [(float(lo), float(hi)) for lo, hi in bounds], used)
         lowest, highest = solution.min(0).values, solution.max(0).values
         own = (lowest, torch.where(highest > lowest, highest - lowest, torch.ones_like(lowest)))
         best: dict[str, Any] | None = None
@@ -358,6 +369,7 @@ def error_fit(
         left=left,
         moved=moved,
         again=again,
+        jumps=jumps,
         trusted=left < tolerance and moved < tolerance,
         scale=scale,
         points=sample.detach().cpu(),

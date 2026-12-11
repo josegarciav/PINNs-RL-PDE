@@ -19,6 +19,12 @@ differences on ``n x n`` cells, the time direction by the trapezoid rule, and so
 sparse system. The same solve on ``n / 2`` cells is the check: where the two disagree the
 grid does not resolve the error and the measurement is not to be trusted.
 
+``L`` is the equation to first order in ``e``, so a large error of a nonlinear equation is
+measured only roughly. ``again`` says how roughly: the corrected field ``u_theta - e`` is put
+back into the equation, with the derivatives of ``e`` taken as the solve took them, and
+measured the same way. For a linear equation nothing is left; for a nonlinear one what is
+left is of second order in the error, and ``again`` is its size over the size of ``e``.
+
 The defect equation solved by finite differences after training is in Krasowski et al.,
 "Building Trust in PINNs: Error Estimation through Finite Difference Methods" (2026,
 arXiv:2603.15526), for linear equations with the data built in. This module linearizes
@@ -38,6 +44,7 @@ import torch
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
+from pinnrl.analysis._jumps import derivative_jumps
 from pinnrl.training.least_squares import Linearization, _multi_indices, _TaylorModel
 
 #: Derivatives looked for in the equations: up to this total order in (x, t).
@@ -59,6 +66,13 @@ class ErrorMap:
         spread: ``rms(error - error on n / 2 cells) / rms(error)`` on the coarse nodes;
             ``None`` without the check.
         trusted: Whether ``spread`` is under the tolerance (``True`` without the check).
+        again: The corrected field ``solution - error`` measured the same way, over the size
+            of ``error``: nothing for a linear equation, and for a nonlinear one about the
+            share of the error that the linearization misses. ``None`` when not asked for.
+        jumps: The share of a derivative's change along straight lines that the next
+            derivative does not account for, for the highest derivatives the equation uses.
+            Zero for a smooth model; about 1 for a ReLU network in an equation of second
+            order, whose residual by automatic differentiation is not the function's.
     """
 
     x: np.ndarray
@@ -69,6 +83,8 @@ class ErrorMap:
     relative_error: float
     spread: float | None
     trusted: bool
+    again: float | None = None
+    jumps: float = 0.0
 
     @property
     def corrected(self) -> np.ndarray:
@@ -135,52 +151,61 @@ def _data(pde: Any, points: torch.Tensor, outputs: int) -> tuple[torch.Tensor, l
     return holder.conditions(points, zero), kinds
 
 
-def _solve(pde: Any, model: Any, lin: Linearization, n: int) -> dict[str, np.ndarray]:
-    """One solve of ``L e = r`` on ``n x n`` cells."""
+def _solve(pde: Any, model: Any, lin: Linearization, n: int, again: bool = False) -> dict[str, Any]:
+    """One solve of ``L e = r`` on ``n x n`` cells; with ``again``, a second one about ``u - e``."""
     dtype = lin._dtype
     (x_lo, x_hi), (t_lo, t_hi) = pde.domain[0], pde.time_domain
     x = torch.linspace(float(x_lo), float(x_hi), n + 1, dtype=torch.float64)
     t = torch.linspace(float(t_lo), float(t_hi), n + 1, dtype=torch.float64)
     nodes = n + 1
     points = torch.stack([x.repeat(nodes), t.repeat_interleave(nodes)], dim=1).to(dtype)
+    alphas = _multi_indices(2, _SEARCH_ORDER)
+    kept = {(0, 0): None, (1, 0): 1, (2, 0): 2, (0, 1): None}
+    index = {alpha: alphas.index(alpha) for alpha in kept}
+
+    def evaluate(jet: torch.Tensor, at: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
+        """The residual on a jet and its derivative by each entry of the jet.
+
+        Shapes ``(points, equations)`` and ``(points, equations, fields, derivatives)``.
+        """
+        stand_in = _TaylorModel(lambda _call, _points: (alphas, jet))
+        residual = pde.compute_residual(stand_in, at[:, :1], at[:, 1:])
+        (_, _, leaf), *more = stand_in.calls
+        if more:  # pragma: no cover - no equation of the package does
+            raise NotImplementedError("error_map needs equations that evaluate the network once.")
+        fields, equations = jet.shape[1], residual.shape[1]
+        if fields != equations:  # pragma: no cover - CustomPDE asks for one equation per field
+            raise NotImplementedError(
+                f"error_map needs as many equations as fields; got {equations} and {fields}."
+            )
+        by_equation = [
+            torch.autograd.grad(residual[:, m].sum(), leaf, retain_graph=True)[0]
+            for m in range(equations)
+        ]
+        coefficient = torch.stack(by_equation, dim=1).detach().double().numpy()
+        scale = np.abs(coefficient).max() + 1e-300
+        for a, alpha in enumerate(alphas):
+            if alpha not in kept and np.abs(coefficient[..., a]).max() > 1e-12 * scale:
+                raise NotImplementedError(
+                    "error_map covers equations of first order in time and up to second order "
+                    f"in space, without mixed derivatives; this one uses the derivative {alpha} "
+                    "of (x, t)."
+                )
+        return residual.detach().double().numpy(), coefficient
 
     # The network's jet, the residual on it, and the residual's derivative by each entry.
-    alphas = _multi_indices(2, _SEARCH_ORDER)
     jet = lin._jet(points, alphas).detach()
-    stand_in = _TaylorModel(lambda _call, _points: (alphas, jet))
-    residual = pde.compute_residual(stand_in, points[:, :1], points[:, 1:])
-    (_, _, leaf), *more = stand_in.calls
-    if more:  # pragma: no cover - no equation of the package does
-        raise NotImplementedError("error_map needs equations that evaluate the network once.")
-    fields, equations = jet.shape[1], residual.shape[1]
-    if fields != equations:  # pragma: no cover - CustomPDE asks for one equation per field
-        raise NotImplementedError(
-            f"error_map needs as many equations as fields; got {equations} and {fields}."
-        )
-    by_equation = [
-        torch.autograd.grad(residual[:, m].sum(), leaf, retain_graph=True)[0]
-        for m in range(equations)
-    ]
-    # (equations, points, fields, derivatives)
-    coefficient = torch.stack(by_equation).detach().double().numpy()
-    scale = np.abs(coefficient).max() + 1e-300
-    kept = {(0, 0): None, (1, 0): 1, (2, 0): 2, (0, 1): None}
-    for a, alpha in enumerate(alphas):
-        if alpha not in kept and np.abs(coefficient[..., a]).max() > 1e-12 * scale:
-            raise NotImplementedError(
-                "error_map covers equations of first order in time and up to second order "
-                f"in space, without mixed derivatives; this one uses the derivative {alpha} "
-                "of (x, t)."
-            )
-    index = {alpha: alphas.index(alpha) for alpha in kept}
+    residual, coefficient = evaluate(jet, points)
+    fields = equations = jet.shape[1]
 
     def on_grid(values: np.ndarray) -> np.ndarray:  # (points, ...) -> (time, space, ...)
         return values.reshape(nodes, nodes, *values.shape[1:])
 
-    c = {alpha: on_grid(np.moveaxis(coefficient[..., a], 1, 0)) for alpha, a in index.items()}
+    c = {alpha: on_grid(coefficient[..., a]) for alpha, a in index.items()}
     # c[alpha][k, j, m, f]: equation m, field f, node j at time level k
-    r = on_grid(residual.detach().double().numpy())  # [k, j, m]
-    u = on_grid(jet[:, :, alphas.index((0, 0))].double().numpy())  # [k, j, f]
+    r = on_grid(residual)  # [k, j, m]
+    whole = on_grid(jet.double().numpy())  # [k, j, f, derivative]
+    u = whole[..., index[(0, 0)]]  # [k, j, f]
     given, kinds = _data(pde, points, fields)
     misfit = u - on_grid(given.detach().double().numpy())
 
@@ -208,67 +233,123 @@ def _solve(pde: Any, model: Any, lin: Linearization, n: int) -> dict[str, np.nda
     def unknown(f: int, k: int, j: Any) -> Any:
         return (f * nodes + k) * nodes + j
 
-    rows: list[Any] = []
-    cols: list[Any] = []
-    vals: list[Any] = []
-    rhs = np.zeros(fields * nodes * nodes)
-    row = 0
+    def system(ends: Any, misfit: np.ndarray, jump: np.ndarray, shift: np.ndarray) -> np.ndarray:
+        """Assemble and solve.
 
-    def put(i: int, columns: Any, values: Any) -> None:
-        columns = np.atleast_1d(columns)
-        rows.append(np.full(columns.shape, i))
-        cols.append(columns)
-        vals.append(np.broadcast_to(values, columns.shape))
+        ``ends[s] = (r, c)`` at the start (s = 0) and the end (s = 1) of each time step:
+        ``r[k, j, m]`` and ``c[alpha][k, j, m, f]`` for step ``k``.
+        """
+        rows: list[Any] = []
+        cols: list[Any] = []
+        vals: list[Any] = []
+        rhs = np.zeros(fields * nodes * nodes)
+        row = 0
 
-    for f in range(fields):  # the data: the initial line and the sides
-        for j in range(nodes):
-            put(row, unknown(f, 0, j), 1.0)
-            rhs[row] = misfit[0, j, f]
-            row += 1
-        for k in range(1, nodes):
-            if kinds[f] == "periodic":  # the solution is the same at both ends
-                put(row, np.array([unknown(f, k, n), unknown(f, k, 0)]), np.array([1.0, -1.0]))
-                rhs[row] = u[k, n, f] - u[k, 0, f]
+        def put(i: int, columns: Any, values: Any) -> None:
+            columns = np.atleast_1d(columns)
+            rows.append(np.full(columns.shape, i))
+            cols.append(columns)
+            vals.append(np.broadcast_to(values, columns.shape))
+
+        for f in range(fields):  # the data: the initial line and the sides
+            for j in range(nodes):
+                put(row, unknown(f, 0, j), 1.0)
+                rhs[row] = misfit[0, j, f]
                 row += 1
-                continue
-            for j in (0, n):
-                put(row, unknown(f, k, j), 1.0)
-                rhs[row] = misfit[k, j, f]
-                row += 1
-    for m in range(equations):  # the equations, between two time levels (trapezoid rule)
-        first = 0 if kinds[m] == "periodic" else 1  # equation m takes the nodes field m leaves
-        for k in range(n):
-            for j in range(first, n):
-                rhs[row] = 0.5 * (r[k, j, m] + r[k + 1, j, m])
-                for f in range(fields):
-                    around = j == 0 and kinds[f] == "periodic"
-                    near, by_x, by_xx, here = wrapped if around else stencil[j]
-                    mass = 0.5 * (c[(0, 1)][k, j, m, f] + c[(0, 1)][k + 1, j, m, f]) / dt
-                    for level, sign in ((k, -1.0), (k + 1, 1.0)):
-                        space = c[(1, 0)][level, j, m, f] * by_x + c[(2, 0)][level, j, m, f] * by_xx
-                        if around:
-                            rhs[row] -= 0.5 * space[0] * shift[level, f]
-                        space[here] += c[(0, 0)][level, j, m, f]
-                        values = 0.5 * space
-                        values[here] += sign * mass
-                        put(row, unknown(f, level, near), values)
-                row += 1
-    size = fields * nodes * nodes
-    matrix = coo_matrix(
-        (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(size, size)
-    ).tocsc()
-    e = spsolve(matrix, rhs).reshape(fields, nodes, nodes)
-    return {
+            for k in range(1, nodes):
+                if kinds[f] == "periodic":  # the solution is the same at both ends
+                    put(row, np.array([unknown(f, k, n), unknown(f, k, 0)]), np.array([1.0, -1.0]))
+                    rhs[row] = jump[k, f]
+                    row += 1
+                    continue
+                for j in (0, n):
+                    put(row, unknown(f, k, j), 1.0)
+                    rhs[row] = misfit[k, j, f]
+                    row += 1
+        (r0, c0), (r1, c1) = ends
+        for m in range(equations):  # the equations, between two time levels (trapezoid rule)
+            first = 0 if kinds[m] == "periodic" else 1  # equation m takes the nodes field m leaves
+            for k in range(n):
+                for j in range(first, n):
+                    rhs[row] = 0.5 * (r0[k, j, m] + r1[k, j, m])
+                    for f in range(fields):
+                        around = j == 0 and kinds[f] == "periodic"
+                        near, by_x, by_xx, here = wrapped if around else stencil[j]
+                        mass = 0.5 * (c0[(0, 1)][k, j, m, f] + c1[(0, 1)][k, j, m, f]) / dt
+                        for level, sign, at in ((k, -1.0, c0), (k + 1, 1.0, c1)):
+                            space = at[(1, 0)][k, j, m, f] * by_x + at[(2, 0)][k, j, m, f] * by_xx
+                            if around:
+                                rhs[row] -= 0.5 * space[0] * shift[level, f]
+                            space[here] += at[(0, 0)][k, j, m, f]
+                            values = 0.5 * space
+                            values[here] += sign * mass
+                            put(row, unknown(f, level, near), values)
+                    row += 1
+        size = fields * nodes * nodes
+        matrix = coo_matrix(
+            (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(size, size)
+        ).tocsc()
+        return spsolve(matrix, rhs).reshape(fields, nodes, nodes)
+
+    ends = [(r[:-1], {a: v[:-1] for a, v in c.items()}), (r[1:], {a: v[1:] for a, v in c.items()})]
+    e = system(ends, misfit, u[:, n, :] - u[:, 0, :], shift)
+    biggest = np.abs(coefficient).max() + 1e-300
+    result = {
         "x": x.numpy(),
         "t": t.numpy(),
         "error": e,
         "solution": np.moveaxis(u, 2, 0),
         "residual": np.moveaxis(r, 2, 0),
+        "used": [
+            alpha
+            for alpha, a in index.items()
+            if np.abs(coefficient[..., a]).max() > 1e-12 * biggest
+        ],  # fmt: skip
     }
+    if again:
+        # The corrected field u - e: its derivatives are the network's, less the differences
+        # of e that the solve itself used, so a linear equation leaves nothing.
+        ef = np.moveaxis(e, 0, 2)  # [k, j, f]
+        e_x = np.einsum("ij,kjf->kif", d1, ef)
+        e_xx = np.einsum("ij,kjf->kif", d2, ef)
+        for f in range(fields):
+            if kinds[f] == "periodic":
+                behind = ef[:, n - 1, f] + shift[:, f]
+                e_x[:, 0, f] = (ef[:, 1, f] - behind) / (2 * h)
+                e_xx[:, 0, f] = (behind - 2 * ef[:, 0, f] + ef[:, 1, f]) / h**2
+        e_t = (ef[1:] - ef[:-1]) / dt  # one per time step
+        grid = on_grid(points.double().numpy())
+        second = []
+        for side in (0, 1):
+            moved = whole[side : side + n].copy()
+            moved[..., index[(0, 0)]] -= ef[side : side + n]
+            moved[..., index[(1, 0)]] -= e_x[side : side + n]
+            moved[..., index[(2, 0)]] -= e_xx[side : side + n]
+            moved[..., index[(0, 1)]] -= e_t
+            flat = torch.as_tensor(moved.reshape(n * nodes, fields, len(alphas)), dtype=dtype)
+            at = torch.as_tensor(grid[side : side + n].reshape(n * nodes, 2), dtype=dtype)
+            left, by = evaluate(flat, at)
+            second.append(
+                (
+                    left.reshape(n, nodes, equations),
+                    {
+                        alpha: by[..., a].reshape(n, nodes, equations, fields)
+                        for alpha, a in index.items()
+                    },
+                )
+            )
+        nothing = np.zeros_like(misfit)
+        result["again"] = system(second, nothing, nothing[:, 0, :], nothing[:, 0, :])
+    return result
 
 
 def error_map(
-    pde: Any, model: Any, n: int = 64, check: bool = True, tolerance: float = 0.5
+    pde: Any,
+    model: Any,
+    n: int = 64,
+    check: bool = True,
+    tolerance: float = 0.5,
+    again: bool = True,
 ) -> ErrorMap:
     """Measure the error of ``model`` on ``pde`` by a coarse solve, without the exact solution.
 
@@ -276,7 +357,9 @@ def error_map(
     cells by finite differences, with the network's residual as the source and its misfit
     on the initial line and the sides as the data (see the module's text). With ``check``
     the same solve on ``n / 2`` cells gives ``spread``; the map is ``trusted`` when the two
-    differ by less than ``tolerance`` of the error's size.
+    differ by less than ``tolerance`` of the error's size. With ``again`` the corrected
+    field is measured once more, which says whether the error is small enough for the
+    linearization.
 
     Covers problems in one space dimension and time: first order in time, up to second
     order in space, any number of fields, with an initial condition and, per field,
@@ -288,6 +371,7 @@ def error_map(
         n: Cells per direction; even when ``check`` is on.
         check: Solve on ``n / 2`` cells too and compare.
         tolerance: The largest ``spread`` of a trusted map.
+        again: Measure the corrected field too (``ErrorMap.again``); about half as long again.
 
     Raises:
         NotImplementedError: For a problem outside the cases above.
@@ -300,7 +384,7 @@ def error_map(
     if n < 4 or (check and n % 2):
         raise ValueError("n must be at least 4, and even when check is on.")
     lin = Linearization(pde, model)
-    fine = _solve(pde, model, lin, n)
+    fine = _solve(pde, model, lin, n, again=again)
     spread = None
     if check:
         coarse = _solve(pde, model, lin, n // 2)
@@ -309,13 +393,18 @@ def error_map(
         spread = float(np.sqrt(np.mean((on_coarse - coarse["error"]) ** 2))) / size
     error, solution = fine["error"], fine["solution"]
     truth = float(np.sqrt(np.mean((solution - error) ** 2))) + 1e-300
+    size = float(np.sqrt(np.mean(error**2)))
+    x_lo, x_hi = (float(v) for v in pde.domain[0])
+    box = [(x_lo, x_hi), (t_lo, t_hi)]
     return ErrorMap(
         x=fine["x"],
         t=fine["t"],
         error=error,
         solution=solution,
         residual=fine["residual"],
-        relative_error=float(np.sqrt(np.mean(error**2))) / truth,
+        relative_error=size / truth,
         spread=spread,
         trusted=spread is None or spread < tolerance,
+        again=float(np.sqrt(np.mean(fine["again"] ** 2))) / (size + 1e-300) if again else None,
+        jumps=derivative_jumps(lin, box, fine["used"]),
     )

@@ -8,6 +8,7 @@ import torch
 
 from pinnrl.pdes.catalog import from_catalog
 from pinnrl.uq import (
+    LaplacePosterior,
     coverage,
     crps_gaussian,
     crps_samples,
@@ -114,3 +115,33 @@ def test_laplace_posterior_on_heat():
     assert draws.shape == (500, 1) and abs(float(draws.std()) - float(post.std[0])) < 0.3 * float(
         post.std[0]
     )
+
+
+def test_a_laplace_posterior_prints_as_lines_a_person_can_read():
+    cov = torch.tensor([[4e-8, -1.5e-5], [-1.5e-5, 0.01]], dtype=torch.float64)
+    std = cov.diagonal().sqrt()
+    post = LaplacePosterior(
+        ("alpha", "k"),
+        torch.tensor([0.0497, 12.3], dtype=torch.float64),
+        cov,
+        std,
+        cov / torch.outer(std, std),
+    )
+    lines = str(post).splitlines()
+    assert lines[0] == "alpha = 0.04970 ± 0.00020 (90 %: 0.04937 to 0.05003)"
+    assert lines[1] == "k = 12.30 ± 0.10 (90 %: 12.14 to 12.46)"
+    assert lines[2] == "strongest correlation: alpha, k -0.75"
+    assert post.summary(0.5).splitlines()[1] == "k = 12.30 ± 0.10 (50 %: 12.23 to 12.37)"
+
+    one = LaplacePosterior(
+        ("h",),
+        torch.tensor([1234.4]),
+        torch.tensor([[150.0**2]]),
+        torch.tensor([150.0]),
+        torch.ones(1, 1),
+    )
+    assert str(one) == "h = 1234 ± 150 (90 %: 988 to 1481)"  # one parameter: no correlation line
+    flat = LaplacePosterior(
+        ("h",), torch.tensor([2.0]), torch.zeros(1, 1), torch.zeros(1), torch.ones(1, 1)
+    )
+    assert str(flat).startswith("h = 2.000000 ± 0.000000")  # a zero spread still prints

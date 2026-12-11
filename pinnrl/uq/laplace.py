@@ -12,6 +12,7 @@ validity condition: the surrogate must resolve the solution (K01).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -66,6 +67,33 @@ class LaplacePosterior:
 
         z = _normal_quantile(0.5 + level / 2)
         return torch.stack([self.mean - z * self.std, self.mean + z * self.std])
+
+    def summary(self, level: float = 0.9) -> str:
+        """One line per parameter: the estimate, its standard deviation and the interval.
+
+        With two or more parameters a last line names the most correlated pair.
+        ``print(posterior)`` shows the same at the 90 % level.
+        """
+        lower, upper = self.interval(level)
+        lines = []
+        for k, name in enumerate(self.parameters):
+            std = float(self.std[k])
+            digits = max(0, 1 - math.floor(math.log10(std))) if 0.0 < std < math.inf else 6
+            lines.append(
+                f"{name} = {float(self.mean[k]):.{digits}f} ± {std:.{digits}f} "
+                f"({100 * level:g} %: {float(lower[k]):.{digits}f} to {float(upper[k]):.{digits}f})"
+            )
+        if len(self.parameters) > 1:
+            off = self.correlation - torch.diag(torch.diagonal(self.correlation))
+            i, j = divmod(int(off.abs().argmax()), len(self.parameters))
+            lines.append(
+                f"strongest correlation: {self.parameters[i]}, {self.parameters[j]} "
+                f"{float(off[i, j]):+.2f}"
+            )
+        return "\n".join(lines)
+
+    def __str__(self) -> str:
+        return self.summary()
 
     def sample(self, n: int, seed: int = 0) -> torch.Tensor:
         """``n`` draws, ``(n, p)``."""

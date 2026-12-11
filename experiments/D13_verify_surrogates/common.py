@@ -243,9 +243,8 @@ def measure(pde: Any, model: torch.nn.Module, truth: Callable, with_map: bool = 
         field=rms(fit.error.double() - true) / rms(true),
         left=fit.left,
         moved=fit.moved,
-        again=getattr(
-            fit, "again", None
-        ),  # the second round; not in the package when cases 1-6 ran
+        again=getattr(fit, "again", None),  # not in the package when cases 1-6 ran
+        jumps=getattr(fit, "jumps", None),  # nor this one, before case 7
         trusted=bool(fit.trusted),
         fit="second" if fit.output_features else "first",
         scale=fit.scale,
@@ -272,6 +271,8 @@ def measure(pde: Any, model: torch.nn.Module, truth: Callable, with_map: bool = 
                 ratio=ratio,
                 field=float(np.sqrt(np.mean((grid.error - true) ** 2))) / size,
                 spread=grid.spread,
+                again=getattr(grid, "again", None),
+                jumps=getattr(grid, "jumps", None),
                 trusted=bool(grid.trusted),
                 verdict=verdict(bool(grid.trusted), ratio),
             )

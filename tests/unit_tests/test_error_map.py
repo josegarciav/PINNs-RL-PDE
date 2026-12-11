@@ -109,6 +109,33 @@ def test_a_nonlinear_equation_and_the_second_grid():
     np.testing.assert_allclose(unchecked.error, coarse.error)
 
 
+@pytest.mark.parametrize(
+    "key",
+    ["heat", "advection_diffusion", _two_kinds_of_sides],  # sides with values, periodic, both
+)
+def test_measured_again_a_linear_equation_leaves_nothing(key):
+    pde, model = _trained(key, 3)  # a large error: a linear equation is measured at any size
+    measured = error_map(pde, model, n=32)
+    assert measured.again is not None and measured.again < 1e-8
+    assert error_map(pde, model, n=32, again=False).again is None
+
+
+def test_measured_again_a_nonlinear_equation_leaves_the_second_order():
+    pde, model = _trained("burgers_travelling_wave", 2)  # hardly trained: an error of order 1
+    early = error_map(pde, model, n=64)
+    error, exact = _truth(pde, early)
+    assert _rms(error) > 0.3 * _rms(exact)
+    assert early.again > 0.1  # the linearization is not to be relied on here
+    pde, model = _trained("burgers_travelling_wave", 12)
+    late = error_map(pde, model, n=64)
+    error, exact = _truth(pde, late)
+    assert late.again < 0.1 and late.again < 0.5 * early.again
+    relative = _rms(error) / _rms(exact)
+    assert 0.2 * relative < late.again < 10 * relative  # of the order of the error itself
+    without = error_map(pde, model, n=64, again=False)
+    np.testing.assert_allclose(without.error, late.error)  # the first measurement is the same
+
+
 def test_a_float32_network_trained_by_adam():
     pde, model = _trained("heat", 30, optimizer="adam")
     assert next(model.parameters()).dtype == torch.float32
