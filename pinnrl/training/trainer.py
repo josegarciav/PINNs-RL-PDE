@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -1121,6 +1122,13 @@ class PDETrainer:
                         self.logger.info(
                             f"Early stopping triggered at epoch {epoch + 1}, "
                             f"best val loss: {self.best_val_loss:.6f}"
+                        )
+                        warnings.warn(
+                            f"training stopped early, at epoch {epoch + 1} of {num_epochs}: the "
+                            f"validation loss has not fallen by {self.min_delta:g} in "
+                            f"{self.patience} epochs (best {self.best_val_loss:.3g}). "
+                            "early_stopping=False trains to the end.",
+                            stacklevel=2,
                         )
                         break
 

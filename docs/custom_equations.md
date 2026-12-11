@@ -80,7 +80,7 @@ You can equally build a `PINNModel` and `PDETrainer` yourself, as in [Getting st
 
 | Kind | Written as |
 |---|---|
-| Dirichlet, $u = g$ | `{"dirichlet": {"value": 0.0}}` or `{"dirichlet": {"left": 1.0, "right": 0.0}}` |
+| Dirichlet, $u = g$ | `{"dirichlet": {"value": 0.0}}`, in short `{"dirichlet": 0.0}`, or `{"dirichlet": {"left": 1.0, "right": 0.0}}` |
 | Neumann, $u_x = g$ along the face's axis | `{"neumann": {"value": 0.0}}` |
 | Periodic | `{"periodic": {}}` |
 | Values from the exact solution | `{"dirichlet": {"type": "exact"}}` |

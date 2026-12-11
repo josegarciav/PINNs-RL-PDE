@@ -172,6 +172,14 @@ def derivative_name(field: str, coordinates: Coordinates) -> str:
     return f"{field}_{''.join(sorted(coordinates))}"
 
 
+_LONE_EQUALS = re.compile(r"(?<![<>=!])=(?!=)")
+
+
+def _available() -> str:
+    """The functions an expression may call, for an error message."""
+    return ", ".join(sorted(k for k in TORCH_FUNCTIONS if k[0].islower()))
+
+
 def compile_expression(
     text: str,
     fields: Sequence[str],
@@ -228,6 +236,16 @@ def compile_expression(
                 )
             local[ident] = sympy.Symbol(ident)
             seen_params.append(ident)
+    if _LONE_EQUALS.search(text):
+        sides = [side.strip() for side in text.split("=")]
+        moved = f": {sides[0]} - ({sides[1]})" if len(sides) == 2 and all(sides) else ""
+        raise ValueError(
+            f"{text!r} holds an '='. An equation is written as its residual, every term on "
+            f"one side{moved}"
+        )
+    for ident in seen_params:
+        if re.search(rf"(?<![\w.]){re.escape(ident)}\s*\(", text):
+            raise ValueError(f"Unknown function {ident!r} in {text!r}; available: {_available()}")
     try:
         expr = parse_expr(text, local_dict=local, transformations=_TRANSFORMATIONS)
     except Exception as exc:  # SyntaxError, TokenError, TypeError from SymPy
@@ -237,10 +255,7 @@ def compile_expression(
     for func in expr.atoms(sympy.Function):
         name = type(func).__name__
         if name not in TORCH_FUNCTIONS and name not in _SYMPY_FUNCTIONS:
-            raise ValueError(
-                f"Unknown function {name!r} in {text!r}; available: "
-                + ", ".join(sorted(k for k in TORCH_FUNCTIONS if k[0].islower()))
-            )
+            raise ValueError(f"Unknown function {name!r} in {text!r}; available: {_available()}")
     deriv_names = [derivative_name(f, c) for f, c in seen_derivs]
     args = tuple(seen_fields + deriv_names + seen_coords + seen_params)
     symbols = [sympy.Symbol(a) for a in args]

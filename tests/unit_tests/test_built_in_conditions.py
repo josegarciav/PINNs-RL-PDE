@@ -317,7 +317,7 @@ def test_a_run_from_the_command_line_path_reloads_with_its_conditions(tmp_path):
         base = yaml.safe_load(f)
     config = build_config_dict(base, "heat", "feedforward", epochs=2, conditions="built_in")
     assert config["model"]["conditions"] == "built_in"
-    config["training"].update({"num_collocation_points": 32, "batch_size": 32, "device": "cpu"})
+    config["training"].update({"num_collocation_points": 32, "batch_size": 32})
     config["model"]["hidden_dims"] = [6, 5]
     config["paths"]["results_dir"] = str(tmp_path)
     run_training(config, torch.device("cpu"))

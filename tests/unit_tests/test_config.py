@@ -848,9 +848,19 @@ class TestTrainingConfigFromDict:
         assert tc.adaptive_weights.initial_weights == [0.2, 0.5, 0.3]
 
     def test_partial_lbfgs_block(self):
-        tc = TrainingConfig.from_dict({"lbfgs": {"max_iter": 5, "unknown_key": 1}})
+        tc = TrainingConfig.from_dict({"lbfgs": {"max_iter": 5}})
         assert tc.lbfgs.max_iter == 5
         assert tc.lbfgs.history_size == 50
+
+    def test_a_misspelt_key_is_refused_with_the_name_meant(self):
+        with pytest.raises(ValueError, match="'max_iters' .did you mean 'max_iter'"):
+            TrainingConfig.from_dict({"lbfgs": {"max_iters": 5}})
+        with pytest.raises(ValueError, match="training option 'lr' .did you mean 'learning_rate'"):
+            TrainingConfig.from_dict({"lr": 1e-3})
+        with pytest.raises(ValueError, match="'residul' .did you mean 'residual'"):
+            TrainingConfig.from_dict({"loss_weights": {"residul": 1.0}})
+        with pytest.raises(TypeError, match="'early_stopping' takes a mapping"):
+            TrainingConfig.from_dict({"early_stopping": False})
 
     def test_matches_config_loader(self):
         with open(DEFAULT_CONFIG_PATH) as f:

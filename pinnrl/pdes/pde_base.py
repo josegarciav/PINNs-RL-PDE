@@ -11,6 +11,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from pinnrl.config import unknown_names
+
 
 @dataclass
 class PDEConfig:
@@ -42,6 +44,7 @@ class PDEConfig:
 
 
 _BOUNDARY_KINDS = ("dirichlet", "neumann", "periodic")
+_BOUNDARY_OPTIONS = ("type", "value", "left", "right")
 
 
 def _as_scalar(name: str, value: Any) -> float | None:
@@ -499,10 +502,23 @@ class PDEBase:
         """Validate the ``boundary_conditions`` block (see the class docstring)."""
         parsed = {}
         for kind, options in config.items():
-            options = dict(options or {})
             if kind not in _BOUNDARY_KINDS:
                 raise ValueError(
                     f"Unknown boundary condition {kind!r}; expected one of {_BOUNDARY_KINDS}"
+                )
+            if isinstance(options, (int, float)) and not isinstance(options, bool):
+                options = {"value": float(options)}  # a number: the value on every face
+            if options is not None and not isinstance(options, Mapping):
+                raise TypeError(
+                    f"boundary condition {kind!r} takes a mapping of options, for example "
+                    f"{{'value': 0.0}}, not {options!r}"
+                )
+            options = dict(options or {})
+            unknown = [key for key in options if key not in _BOUNDARY_OPTIONS]
+            if unknown:
+                raise ValueError(
+                    f"boundary condition {kind!r}: "
+                    + unknown_names("option", unknown, _BOUNDARY_OPTIONS)
                 )
             bc_type = options.get("type")
             if kind == "dirichlet":

@@ -263,9 +263,7 @@ def test_pde_file_run_saves_and_reloads_the_unknown_weights(tmp_path):
     with open(DEFAULT_CONFIG_PATH) as f:
         base = yaml.safe_load(f)
     config = build_config_dict(base, None, "feedforward", custom=spec, epochs=2)
-    config["training"].update(
-        {"mode": "inverse", "num_collocation_points": 64, "batch_size": 64, "device": "cpu"}
-    )
+    config["training"].update({"mode": "inverse", "num_collocation_points": 64, "batch_size": 64})
     config["model"]["hidden_dims"] = [8, 8]
     config["inverse"] = {"obs_points": 20, "obs_noise": 0.0, "obs_seed": 0}
     config["paths"]["results_dir"] = str(tmp_path)

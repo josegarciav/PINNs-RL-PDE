@@ -244,7 +244,7 @@ In the prototype (experiment D10, 180 s on one core, three seeds) the filter end
 
 | Key | Flag | Default | Meaning |
 |---|---|---|---|
-| `early_stopping` | `--early-stopping` | `enabled` true, `patience` 100, `min_delta` 1e-7 | Stop when the validation loss has not improved by `min_delta` for `patience` epochs |
+| `early_stopping` | `--early-stopping` | `enabled` true, `patience` 100, `min_delta` 1e-7 | Stop when the validation loss has not improved by `min_delta` for `patience` epochs. A warning says so when it happens. In Python `early_stopping=False` switches it off |
 | `validation_frequency` | none | 10 | Validate, log, check early stopping and checkpoint every N epochs |
 
 **Engine and normalisation**

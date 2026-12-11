@@ -1,6 +1,8 @@
 """Configuration dataclasses built from ``config.yaml`` and device resolution."""
 
+import difflib
 import os
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -82,6 +84,27 @@ class LBFGSConfig:
 
 
 _LBFGS_FIELDS = tuple(LBFGSConfig.__dataclass_fields__)
+
+
+#: Short names people type, and the name the package uses.
+_SHORT_NAMES = {"lr": "learning_rate", "epochs": "num_epochs", "hidden": "hidden_dims", "ic": "initial_condition", "bc": "boundary_conditions", "exact": "exact_solution"}  # fmt: skip
+
+
+def unknown_names(what: str, given: Iterable[Any], known: Iterable[str]) -> str:
+    """The message for names that are not known: the closest known name, then all of them.
+
+    Args:
+        what: What the names are, in the singular ("training option").
+        given: The names that were not recognized.
+        known: Every name that would have been.
+    """
+    known = sorted(known)
+    parts = []
+    for name in given:
+        short = _SHORT_NAMES.get(str(name))
+        close = [short] if short in known else difflib.get_close_matches(str(name), known, n=1)
+        parts.append(f"{name!r}" + (f" (did you mean {close[0]!r}?)" if close else ""))
+    return f"unknown {what} {', '.join(parts)}; known: {', '.join(known)}"
 
 
 def _lbfgs_value(key: str, value: Any) -> Any:
@@ -285,13 +308,28 @@ class TrainingConfig:
         defaults. Float fields are coerced with ``float()`` because YAML 1.1
         reads ``1e-7`` (no decimal point) as a string.
         """
-        optimizer_cfg = cfg.get("optimizer_config", {})
-        early_stopping = cfg.get("early_stopping", {})
-        reduce_lr = cfg.get("reduce_lr_params", {})
-        adaptive = cfg.get("adaptive_weights", {})
-        lbfgs = cfg.get("lbfgs", {})
-        lm = cfg.get("lm", {})
-        kalman = cfg.get("filter", {})
+        unknown = [key for key in cfg if key not in TRAINING_KEYS]
+        if unknown:
+            raise ValueError(unknown_names("training option", unknown, TRAINING_KEYS))
+        for block, keys in TRAINING_BLOCKS.items():
+            value = cfg.get(block)
+            if value is None:
+                continue
+            if not isinstance(value, Mapping):
+                raise TypeError(
+                    f"training option {block!r} takes a mapping with the keys "
+                    f"{', '.join(sorted(keys))}, not {value!r}"
+                )
+            unknown = [key for key in value if key not in keys]
+            if unknown:
+                raise ValueError(unknown_names(f"key of {block!r}", unknown, keys))
+        optimizer_cfg = cfg.get("optimizer_config") or {}
+        early_stopping = cfg.get("early_stopping") or {}
+        reduce_lr = cfg.get("reduce_lr_params") or {}
+        adaptive = cfg.get("adaptive_weights") or {}
+        lbfgs = cfg.get("lbfgs") or {}
+        lm = cfg.get("lm") or {}
+        kalman = cfg.get("filter") or {}
 
         loss_weights = cfg.get("loss_weights")
         if loss_weights is not None and "pde" in loss_weights:
@@ -467,6 +505,11 @@ class ModelConfig:
         ``activation`` defaults to ``tanh``. Architecture extras
         (``omega_0``, ``modes``, ...) are copied when present.
         """
+        if architecture not in ARCHITECTURES:
+            raise ValueError(unknown_names("architecture", [architecture], ARCHITECTURES))
+        unknown = [key for key in arch_cfg if key not in MODEL_KEYS | _WRITTEN_MODEL_KEYS]
+        if unknown:
+            raise ValueError(unknown_names("model option", unknown, MODEL_KEYS))
         hidden_dims = arch_cfg.get("hidden_dims")
         model = cls(
             input_dim=input_dim,
@@ -502,6 +545,61 @@ _ARCHITECTURE_EXTRAS = (
     "modes",
     "conditions",
 )
+
+#: The architectures :class:`~pinnrl.neural_networks.PINNModel` builds.
+ARCHITECTURES = ("feedforward", "fourier", "resnet", "siren", "attention", "autoencoder", "fno")
+
+#: The keys an entry of the ``architectures:`` block, or ``build_trainer(model=...)``, may hold.
+MODEL_KEYS = frozenset(
+    {"hidden_dim", "num_layers", "activation", "dropout", "layer_norm", *_ARCHITECTURE_EXTRAS}
+)
+
+#: What the package itself writes into the ``model:`` block of a run, next to those.
+_WRITTEN_MODEL_KEYS = frozenset({"architecture", "input_dim", "output_dim", "derivatives"})
+
+#: The keys of the ``training:`` block that :meth:`TrainingConfig.from_dict` reads.
+TRAINING_KEYS = frozenset(
+    {
+        "num_epochs",
+        "batch_size",
+        "num_collocation_points",
+        "num_boundary_points",
+        "num_initial_points",
+        "optimizer_config",
+        "learning_rate",
+        "weight_decay",
+        "gradient_clipping",
+        "early_stopping",
+        "scheduler_type",
+        "warmup_epochs",
+        "reduce_lr_params",
+        "collocation_distribution",
+        "adaptive_weights",
+        "loss_weights",
+        "optimizer",
+        "adam_lbfgs_switch_ratio",
+        "lbfgs",
+        "lm",
+        "filter",
+        "precision",
+        "mode",
+        "loss_function",
+        "huber_delta",
+        "validation_frequency",
+    }
+)
+
+#: The keys of its nested blocks (``pde`` is the earlier name of the ``residual`` weight).
+TRAINING_BLOCKS: dict[str, frozenset[str]] = {
+    "optimizer_config": frozenset({"learning_rate", "weight_decay"}),
+    "early_stopping": frozenset({"enabled", "patience", "min_delta"}),
+    "reduce_lr_params": frozenset({"min_lr", "factor", "patience"}),
+    "adaptive_weights": frozenset({"enabled", "strategy", "alpha", "eps", "initial_weights"}),
+    "loss_weights": frozenset({"residual", "boundary", "initial", "data", "pde"}),
+    "lbfgs": frozenset(_LBFGS_FIELDS),
+    "lm": frozenset({"damping", "tries", "last_layer", "warm_steps"}),
+    "filter": frozenset(FilterConfig.__dataclass_fields__),
+}
 
 
 @dataclass

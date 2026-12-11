@@ -19,6 +19,7 @@ import torch
 import yaml
 
 from pinnrl.config import (
+    ARCHITECTURES,
     DEFAULT_CONFIG_PATH,
     Config,
     ModelConfig,
@@ -505,7 +506,9 @@ def main():
             "(see the Custom equations guide). Replaces --pde."
         ),
     )
-    parser.add_argument("--arch", required=True, help="Architecture (e.g. 'fourier')")
+    parser.add_argument(
+        "--arch", required=True, choices=ARCHITECTURES, help="Architecture of the network"
+    )
     parser.add_argument("--epochs", type=int, default=None, help="Override number of epochs")
     parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")

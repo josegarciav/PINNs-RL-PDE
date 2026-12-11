@@ -23,6 +23,7 @@ parameter dict, for anything the expression language cannot say.
 from __future__ import annotations
 
 import copy
+import inspect
 import itertools
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -34,8 +35,10 @@ import torch
 import yaml
 from torch import nn
 
+from pinnrl.config import unknown_names
+
 from .inputs import TimeSeries
-from .pde_base import PDEBase, PDEConfig, _holds
+from .pde_base import _BOUNDARY_KINDS, PDEBase, PDEConfig, _holds
 from .sensors import Sensor, SensorMisfit, sensor_misfit
 from .symbolic import CompiledExpression, compile_expression, derivative_name, split_derivative
 from .unknowns import UnknownFunction
@@ -213,6 +216,8 @@ def _as_expression_map(spec: Any, fields: Sequence[str], what: str) -> dict[str,
     """Normalise an expression spec to ``{field: text}``, or ``None`` when absent."""
     if spec is None:
         return None
+    if isinstance(spec, (int, float)) and not isinstance(spec, bool):
+        spec = repr(float(spec))  # a constant
     if isinstance(spec, str):
         if len(fields) != 1:
             raise ValueError(
@@ -230,6 +235,28 @@ def _as_expression_map(spec: Any, fields: Sequence[str], what: str) -> dict[str,
     if len(spec) != len(fields):
         raise ValueError(f"{what}: {len(spec)} expressions for {len(fields)} fields")
     return dict(zip(fields, (str(s) for s in spec), strict=True))
+
+
+def _conditions(spec: Any) -> dict[str, Any] | None:
+    """``boundary_conditions`` checked for its form, a number read as the value on every face."""
+    if spec is None:
+        return None
+    if not isinstance(spec, Mapping):
+        raise TypeError(
+            "boundary_conditions maps a kind to its options, for example "
+            f"{{'dirichlet': {{'value': 0.0}}}} or {{'periodic': {{}}}}; got {spec!r}"
+        )
+
+    def options(value: Any) -> Any:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return {"value": float(value)}
+        return value
+
+    out: dict[str, Any] = {}
+    for key, value in spec.items():
+        nested = isinstance(value, Mapping) and any(k in _BOUNDARY_KINDS for k in value)
+        out[str(key)] = {k: options(v) for k, v in value.items()} if nested else options(value)
+    return out
 
 
 class CustomPDE(PDEBase):
@@ -340,12 +367,20 @@ class CustomPDE(PDEBase):
         device: torch.device | str | None = None,
         time_order: int | None = None,
         architecture: str = "fourier",
-        **_ignored: Any,
+        **unknown: Any,
     ):
         """Build the problem; see the class docstring for the arguments."""
-        self.fields = tuple(fields)
+        if unknown:  # a misspelt name must not pass for a problem without that part
+            raise TypeError("CustomPDE: " + unknown_names("argument", unknown, _ARGUMENTS))
+        self.fields = (fields,) if isinstance(fields, str) else tuple(fields)
         if not self.fields:
             raise ValueError("fields must name at least one network output")
+        if not isinstance(domain, Mapping):
+            raise TypeError(
+                "domain maps each coordinate to its interval, for example "
+                f"{{'x': (0, 1), 't': (0, 1)}}; got {domain!r}"
+            )
+        boundary_conditions = _conditions(boundary_conditions)
         domain = {str(k): (float(v[0]), float(v[1])) for k, v in domain.items()}
         self.parametric = tuple(str(k) for k in (parametric or {}))
         for pname, rng in dict(parametric or {}).items():
@@ -489,10 +524,20 @@ class CustomPDE(PDEBase):
             self._needed - set(self.parameters) - set(self._unknown_names) - set(self.inputs)
         )
         if missing:
+            where = {
+                "the equations": {p for e in self._equations for p in e.parameters},
+                "initial_condition": {p for e in (self._ic or {}).values() for p in e.parameters},
+                "initial_velocity": {
+                    p for e in (self._velocity or {}).values() for p in e.parameters
+                },
+                "exact_solution": {p for e in (self._exact or {}).values() for p in e.parameters},
+            }
+            places = [place for place, names in where.items() if names & set(missing)]
+            hints = [h for h in (self._hint(n, where) for n in missing) if h]
             raise ValueError(
-                f"Parameters {missing} appear in the equations but are not in parameters="
+                f"Parameters {missing} appear in {' and '.join(places)} but are not in parameters="
                 f"{sorted(self.parameters)}; pass a value for each (or list it in "
-                "trainable_parameters with an initial guess)"
+                "trainable_parameters with an initial guess)" + "".join(f". {h}" for h in hints)
             )
 
         if time_order is None:
@@ -536,6 +581,25 @@ class CustomPDE(PDEBase):
             }
 
     # ----------------------------------------------------------------- building
+    def _hint(self, name: str, where: Mapping[str, set[str]]) -> str | None:
+        """What a name that is not a parameter was most likely meant to be."""
+        letters = set("".join(self.coordinates))
+        if name == "t" and self.time_dependent:
+            places = [p for p in ("initial_condition", "initial_velocity") if name in where[p]]
+            if places:
+                return f"{places[0]} is a function of space alone: it cannot hold 't'"
+        for field in self.fields:  # "uxx" for "u_xx"
+            rest = name[len(field) :]
+            if name.startswith(field) and rest and "_" not in rest and set(rest) <= letters:
+                return f"For a derivative of {field!r} write {field + '_' + rest!r}, not {name!r}"
+        head, _, tail = name.partition("_")
+        if tail and set(tail) <= letters:  # "v_t" with fields ("u",)
+            return (
+                f"{name!r} reads as a derivative of {head!r}, which is not one of the fields "
+                f"{self.fields}: name it in fields=..."
+            )
+        return None
+
     def _compile_map(
         self, spec: Any, what: str, with_time: bool
     ) -> dict[str, CompiledExpression] | None:
@@ -674,7 +738,13 @@ class CustomPDE(PDEBase):
         ``num_collocation_points``, ``learning_rate``, ``weight_decay``,
         ``mode``, ``loss_weights``, ...).
         """
-        from pinnrl.config import DEFAULT_CONFIG_PATH, Config, ModelConfig, TrainingConfig
+        from pinnrl.config import (  # fmt: skip
+            DEFAULT_CONFIG_PATH,
+            MODEL_KEYS,
+            Config,
+            ModelConfig,
+            TrainingConfig,
+        )
         from pinnrl.neural_networks import PINNModel
         from pinnrl.training.trainer import PDETrainer
 
@@ -682,6 +752,8 @@ class CustomPDE(PDEBase):
             defaults = yaml.safe_load(f)
         training_cfg = copy.deepcopy(defaults.get("training", {}))
         for key, value in training.items():
+            if isinstance(value, bool) and key in ("early_stopping", "adaptive_weights"):
+                value = {"enabled": value}
             if key in ("learning_rate", "weight_decay"):
                 training_cfg.setdefault("optimizer_config", {})[key] = value
             elif isinstance(value, Mapping) and isinstance(training_cfg.get(key), Mapping):
@@ -692,6 +764,9 @@ class CustomPDE(PDEBase):
             training_cfg["mode"] = "inverse"
         architecture = architecture or self._architecture
         model = dict(model or {})
+        misnamed = [key for key in model if key not in MODEL_KEYS]
+        if misnamed:
+            raise ValueError(unknown_names("model option", misnamed, MODEL_KEYS))
         model.setdefault("conditions", conditions)
         if derivatives not in ("auto", "autograd", "native"):
             raise ValueError(f"derivatives must be 'auto' or 'autograd', not {derivatives!r}")
@@ -1446,3 +1521,11 @@ class CustomPDE(PDEBase):
             f"CustomPDE({self.config.name!r}, fields={self.fields}, "
             f"coordinates={self.coordinates}, equations={eqs}{unknowns}{inputs})"
         )
+
+
+#: The arguments of :class:`CustomPDE`, for the message about one it does not have.
+_ARGUMENTS = tuple(
+    name
+    for name, parameter in inspect.signature(CustomPDE.__init__).parameters.items()
+    if name != "self" and parameter.kind is not inspect.Parameter.VAR_KEYWORD
+) + ("equation",)
