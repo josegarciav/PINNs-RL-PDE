@@ -1319,6 +1319,12 @@ class CustomPDE(PDEBase):
             None if right is None else self._boundary_target(right, x_hi, t),
         )
 
+    def highest_derivative_order(self) -> int | None:
+        """The order of the highest derivative in the equations (0 without one)."""
+        if not self._equations:  # a callable residual: not known
+            return None
+        return max((len(c) for e in self._equations for _, c in e.derivatives), default=0)
+
     def _conditions_per_field(self) -> dict[str, Any]:
         """The boundary conditions of every field (shared ones repeated per field)."""
         if self._per_field_bcs is None:

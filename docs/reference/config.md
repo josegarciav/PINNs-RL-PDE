@@ -23,7 +23,7 @@ The file has these top-level keys.
 | `siren` | `hidden_dims` (7 × 124), `omega_0` (30) |
 | `fourier` | `mapping_size` (512), `hidden_dims` (4 × 512), `scale` (4), `activation` (`tanh`) |
 | `attention` | `hidden_dim` (124), `num_layers` (4), `num_heads` (4), `activation` (`gelu`), `dropout` (0) |
-| `autoencoder` | `latent_dim` (64), `hidden_dims` (124, 248, 124; the decoder mirrors them), `activation` (`relu`), `layer_norm` (`true`) |
+| `autoencoder` | `latent_dim` (64), `hidden_dims` (124, 248, 124; the decoder mirrors them), `activation` (`tanh`), `layer_norm` (`true`) |
 | `fno` | `hidden_dim` (256), `num_blocks` (4), `modes` (16), `activation` (`gelu`) |
 
 The [compiled engine](../engine.md) applies to `feedforward` with `tanh` and no dropout, with or without `layer_norm`. Every other architecture trains by autograd.

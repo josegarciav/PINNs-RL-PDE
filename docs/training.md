@@ -257,6 +257,17 @@ In the prototype (experiment D10, 180 s on one core, three seeds) the filter end
 | `normalize` | `--normalize` | off | Network inputs mapped from the domain to $[-1, 1]$, outputs scaled by the `scales` of the equation's spec, loss terms in those units |
 | `conditions` | `--conditions` | `loss` | `built_in` puts the initial and boundary data into the network's output, below; `loss` keeps them as terms of the loss |
 
+**Where `normalize` helps with `lm`** (experiment D14: the 29 catalog problems with an exact solution, three seeds, 50 steps)
+
+| Domain | Problems | Error with `normalize` over error without (geometric mean) |
+|---|---|---|
+| The unit box: every side is $(0, 1)$ | 19 | 0.39, and lower on all 19 |
+| Any other | 10 | 1.30, and 2.9 times higher on the KdV soliton on $(-15, 15)$ |
+
+- **On the unit box**, pass `normalize=True`.
+- **On a wide domain whose solution is narrow next to it**, leave it off.
+- **It stays off by default.** The rule for switching it on was fixed before the runs, and it failed.
+
 **Conditions built into the network** (`conditions: built_in`)
 
 A loss term holds the initial and boundary data approximately, at a weight that has to be chosen. Built in, they hold exactly:
@@ -570,5 +581,6 @@ print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.tru
 4. If that happens, try `--adaptive-weights lrw`, or raise `loss_weights.boundary` and `loss_weights.initial`.
 5. On smooth problems, try `adam_lbfgs`. It usually improves the last digit. It rarely rescues a run that Adam got wrong.
    For a small network and an error below 1e-5, use `lm` or `filter`: they reach in a minute what Adam then L-BFGS do not reach at all.
+   With `lm` on a unit-box domain, add `normalize=True`: 2.6 times lower error on average ([where it helps](#options-and-defaults)).
 6. On problems with sharp features, compare `residual_based` against `uniform` at the same budget (see [Benchmarks](benchmarks.md)). Do not assume it helps.
 7. For an inverse run, set `weight_decay=0` and `gradient_clipping=0` first (see [Inverse problems](inverse_problems.md#regularisation-defaults-for-inverse-runs)).

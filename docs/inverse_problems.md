@@ -56,11 +56,11 @@ print(laplace_posterior(pde, trainer.model, ["alpha"], sigma=0.005))
 - **`optimizer="lm"`**: Levenberg–Marquardt, a least-squares step on the weights and the parameter together ([Training](training.md)).
 - **`laplace_posterior`**: a Gaussian about the estimate. Its standard deviation is the Cramér–Rao bound at the estimate: the smallest standard deviation an unbiased estimate can have with these observation points and this noise ([theory](theory/bayesian.md)).
 - **`sigma`**: the noise of the observations. You state it; the package does not estimate it here.
-- **The 90 % interval**: it holds the truth for about nine data sets in ten. `seed=0` is a tenth one: it prints `0.04966 ± 0.00012`, and the truth is 2.8 standard deviations away.
+- **The 90 % interval**: it holds the truth for about nine data sets in ten. On 30 other data sets of this problem it held it on 27 ([experiment F12](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/F12_corrected_estimate)). `seed=0` is one it misses: it prints `0.04966 ± 0.00012`, and the truth is 2.8 standard deviations away.
 
 What the interval leaves out:
 
-1. **The network's own error.** The interval is the noise carried to the parameter. The estimate of a PINN is also off by what the network's error adds.
+1. **The network's own error.** The interval is the noise carried to the parameter. The estimate of a PINN is also off by what the network's error adds. Here that is small: over those 30 data sets the estimate is 0.17 standard deviations (0.48 at worst) from the least-squares estimate through the exact solution.
 2. **A wrong equation.** The interval assumes the equation holds for the data.
 
 ## Command line

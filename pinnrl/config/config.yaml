@@ -40,7 +40,7 @@ architectures:
   autoencoder:
     latent_dim: 64  # Dimension of the latent space
     hidden_dims: [124, 248, 124]  # Encoder widths; the decoder mirrors them: in -> 124-248-124 -> latent -> 124-248-124 -> out
-    activation: "relu"
+    activation: "tanh"  # not "relu": its second derivative by automatic differentiation is zero almost everywhere
     dropout: 0.0  # No dropout for PINN training
     layer_norm: true
 

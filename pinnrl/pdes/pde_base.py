@@ -318,6 +318,10 @@ class PDEBase:
             )
         return torch.mean(error**2)
 
+    def highest_derivative_order(self) -> int | None:
+        """The order of the highest derivative in the equations, or ``None`` when not known."""
+        return None
+
     def trainable_parameters_iter(self):
         """Iterator over registered trainable PDE parameters (for the optimizer)."""
         if hasattr(self, "_trainable_params"):

@@ -156,9 +156,13 @@ class AttentionNetwork(BaseNetwork):
 
         # Initialize weights
         self.apply(self._init_weights)
+        # The input projection keeps PyTorch's own start, bias included. With every bias at
+        # zero the hidden vector at the origin is zero, each LayerNorm divides by sqrt(eps)
+        # there, and the derivatives at that corner of the domain are of order 1e16.
+        self.input_proj.reset_parameters()
 
     def _init_weights(self, module):
-        """Linear weights ``N(0, 0.02^2)`` and zero biases, to prevent exploding gradients."""
+        """Linear weights ``N(0, 0.02^2)`` and zero biases (the input projection is set after)."""
         if isinstance(module, nn.Linear):
             module.weight.data.normal_(mean=0.0, std=0.02)
             if module.bias is not None:

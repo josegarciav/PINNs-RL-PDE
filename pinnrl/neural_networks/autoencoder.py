@@ -29,7 +29,7 @@ class AutoEncoder(BaseNetwork):
         self.input_dim = config["input_dim"]
         self.latent_dim = config.get("latent_dim", 16)
         self.hidden_dims = config.get("hidden_dims", [32, 64])
-        activation_name = config.get("activation", "relu")
+        activation_name = config.get("activation", "tanh")
         self.dropout_rate = config.get("dropout", 0.0)
         self.use_layer_norm = config.get("layer_norm", True)
 

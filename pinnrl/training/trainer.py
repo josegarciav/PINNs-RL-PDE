@@ -162,6 +162,16 @@ class PDETrainer:
         wanted = getattr(getattr(config, "model", None), "conditions", "loss")
         if wanted == "built_in" and getattr(self.model, "conditions", None) is None:
             pde.build_in(self.model)  # u = g + d N: the initial and boundary data hold exactly
+        order = getattr(pde, "highest_derivative_order", lambda: None)()
+        kinked = (nn.ReLU, nn.LeakyReLU, nn.ReLU6, nn.PReLU, nn.Hardtanh)
+        if (order is None or order >= 2) and any(isinstance(m, kinked) for m in model.modules()):
+            warnings.warn(
+                "The network has a piecewise-linear activation (ReLU and its kind). Its second "
+                "derivative by automatic differentiation is zero almost everywhere and leaves "
+                "out the jumps of the first, so an equation with a second derivative is "
+                "trained on a residual that is not the function's. Use 'tanh' or 'gelu'.",
+                stacklevel=2,
+            )
 
         # Setup logging up-front so optimizer init can warn through self.logger.
         self._setup_logging()
