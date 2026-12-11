@@ -2,6 +2,7 @@
 
 import difflib
 import os
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,28 @@ def resolve_device(name: str) -> torch.device:
         return torch.device("cuda")
     if name == "mps" and torch.backends.mps.is_available():
         return torch.device("mps")
+    return torch.device("cpu")
+
+
+def device_for(
+    device: torch.device, optimizer: str | None, precision: str = "auto", named: bool = False
+) -> torch.device:
+    """The device a run trains on: the CPU when it needs double precision and was given MPS.
+
+    ``lm`` and ``filter`` solve in float64 (``precision: auto``), which the Apple GPU does not
+    have. A device the caller ``named`` is answered with a warning; a default is replaced
+    without one.
+    """
+    double = precision == "float64" or (precision == "auto" and optimizer in ("lm", "filter"))
+    if device.type != "mps" or not double:
+        return device
+    if named:
+        warnings.warn(
+            "The Apple GPU (mps) has no float64, which this run needs "
+            f"(optimizer {optimizer!r}, precision {precision!r}): it runs on the CPU. "
+            "Pass device 'cpu' to say so, or precision 'float32' to stay on mps.",
+            stacklevel=3,
+        )
     return torch.device("cpu")
 
 

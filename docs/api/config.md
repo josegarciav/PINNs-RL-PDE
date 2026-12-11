@@ -20,3 +20,5 @@
 ::: config.RLConfig
 
 ::: config.resolve_device
+
+::: config.device_for

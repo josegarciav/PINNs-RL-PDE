@@ -233,7 +233,7 @@ def _rows(pde: Any, corrected: _Corrected, n_rows: int, draw: int) -> tuple[torc
     state = Linearization(pde, corrected).linearize(x, t)
     width = corrected.head.weight.numel()  # the problem's own parameters stay fixed
     r, J = state.residual.detach(), state.jacobian.detach()[:, :width]
-    return r.to("cpu", torch.float64), J.to("cpu", torch.float64)
+    return r.cpu().to(torch.float64), J.cpu().to(torch.float64)
 
 
 def _solve(r: torch.Tensor, J: torch.Tensor, rcond: float) -> torch.Tensor:

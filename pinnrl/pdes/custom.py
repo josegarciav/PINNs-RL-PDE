@@ -35,7 +35,7 @@ import torch
 import yaml
 from torch import nn
 
-from pinnrl.config import unknown_names
+from pinnrl.config import device_for, unknown_names
 
 from .inputs import TimeSeries
 from .pde_base import _BOUNDARY_KINDS, PDEBase, PDEConfig, _holds
@@ -815,7 +815,12 @@ class CustomPDE(PDEBase):
             model.setdefault(
                 "output_scale", [self.field_scales.get(f, (0.0, 1.0))[1] for f in self.fields]
             )
-        device = torch.device(device) if device is not None else self.device
+        device = device_for(
+            torch.device(device) if device is not None else self.device,
+            training_cfg.get("optimizer"),
+            training_cfg.get("precision", "auto"),
+            named=device is not None,
+        )
         input_dim, output_dim = self.config.input_dim, self.config.output_dim
         assert input_dim is not None and output_dim is not None  # set by PDEBase.__init__
         config = Config.__new__(Config)

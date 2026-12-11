@@ -25,6 +25,7 @@ from pinnrl.config import (
     ModelConfig,
     RLConfig,
     TrainingConfig,
+    device_for,
     resolve_device,
 )
 from pinnrl.neural_networks import PINNModel
@@ -242,6 +243,28 @@ def size_for_least_squares(yaml_config: dict, architecture: str, named=()) -> No
     if architecture == block.get("architecture"):
         own = yaml_config.setdefault("architectures", {}).setdefault(architecture, {})
         own.update(block.get("model") or {})
+
+
+def choose_architecture(yaml_config: dict, pde_name: str | None, custom: dict | None = None) -> str:
+    """The architecture of a run that names none.
+
+    - A custom spec that names one: that one.
+    - With the optimizer ``lm`` or ``filter``: the one of the ``least_squares:`` block
+      (``feedforward``), whose dense solve the packaged Fourier-feature network does not fit.
+    - Otherwise the problem's own, from its ``pde_configs`` block, and ``fourier`` when it
+      names none.
+    """
+    if custom is not None and custom.get("architecture"):
+        return str(custom["architecture"])
+    block = yaml_config.get("least_squares") or {}
+    if yaml_config.get("training", {}).get("optimizer") in ("lm", "filter"):
+        if block.get("architecture"):
+            return str(block["architecture"])
+    own = None
+    if custom is None and pde_name is not None:
+        key = get_pde_spec(pde_name).key
+        own = (yaml_config.get("pde_configs", {}).get(key) or {}).get("architecture")
+    return str(own or "fourier")
 
 
 def relax_for_inverse(yaml_config: dict, named=()) -> None:
@@ -558,7 +581,11 @@ def main():
         ),
     )
     parser.add_argument(
-        "--arch", required=True, choices=ARCHITECTURES, help="Architecture of the network"
+        "--arch",
+        default=None,
+        choices=ARCHITECTURES,
+        help="Architecture of the network. Default: feedforward with --optimizer lm or filter, "
+        "otherwise the problem's own (fourier for the packaged problems)",
     )
     parser.add_argument("--epochs", type=int, default=None, help="Override number of epochs")
     parser.add_argument("--lr", type=float, default=None, help="Override learning rate")
@@ -782,14 +809,21 @@ def main():
         "num_boundary_points": args.boundary_points,
         "num_initial_points": args.initial_points,
     }
+    architecture = args.arch or choose_architecture(yaml_config, args.pde, custom_spec)
     size_for_least_squares(
-        yaml_config, args.arch, [name for name, value in points.items() if value is not None]
+        yaml_config, architecture, [name for name, value in points.items() if value is not None]
     )
     if yaml_config.get("training", {}).get("mode") == "inverse" or args.identify:
         flags = {"weight_decay": args.weight_decay, "gradient_clipping": args.gradient_clipping}
         relax_for_inverse(yaml_config, [name for name, value in flags.items() if value is not None])
 
-    device = resolve_device(yaml_config.get("device", "cpu"))
+    training_block = yaml_config.get("training", {})
+    device = device_for(
+        resolve_device(yaml_config.get("device", "cpu")),
+        training_block.get("optimizer"),
+        training_block.get("precision", "auto"),
+        named=args.device is not None,
+    )
     dataset_block = None
     if args.dataset:
         dataset_block = {
@@ -806,7 +840,7 @@ def main():
     config_dict = build_config_dict(
         yaml_config,
         args.pde,
-        args.arch,
+        architecture,
         args.rl,
         args.epochs,
         dataset=dataset_block,

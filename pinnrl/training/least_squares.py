@@ -703,8 +703,8 @@ class LevenbergMarquardt(torch.optim.Optimizer):
         for _ in range(2):
             lin.write(theta)
             state = lin.linearize(x, t, only=names)
-            r = state.residual.to("cpu", torch.float64)
-            J = state.jacobian.to("cpu", torch.float64)
+            r = state.residual.cpu().to(torch.float64)
+            J = state.jacobian.cpu().to(torch.float64)
             if not bool(torch.isfinite(J).all() and torch.isfinite(r).all()):
                 raise FloatingPointError("The residual or its Jacobian is not finite.")
             change = torch.linalg.lstsq(J, -r[:, None], driver="gelsd").solution[:, 0]
@@ -733,13 +733,13 @@ class LevenbergMarquardt(torch.optim.Optimizer):
         lin, group = self.linearization, self.param_groups[0]
         self.steps += 1
         project = self._last is not None and self.steps > self.warm_steps
-        theta = lin.read().to("cpu", torch.float64)
+        theta = lin.read().cpu().to(torch.float64)
         if project:
             theta = self._solve_last(theta, x, t)
             lin.write(theta)
         state = lin.linearize(x, t)
-        r = state.residual.to("cpu", torch.float64)
-        J = state.jacobian.to("cpu", torch.float64)
+        r = state.residual.cpu().to(torch.float64)
+        J = state.jacobian.cpu().to(torch.float64)
         if not bool(torch.isfinite(J).all() and torch.isfinite(r).all()):
             raise FloatingPointError("The residual or its Jacobian is not finite.")
         cost = 0.5 * float(r @ r)
@@ -872,10 +872,10 @@ class KalmanFilter(torch.optim.Optimizer):
         pde._points_epoch = self.steps + 1  # fresh boundary and initial points for this step
         getattr(pde, "_fixed_points", {}).clear()
         state = lin.linearize(x, t)
-        r, J = (v.to("cpu", torch.float64) for v in state.per_row())
+        r, J = (v.cpu().to(torch.float64) for v in state.per_row())
         if not bool(torch.isfinite(J).all() and torch.isfinite(r).all()):
             raise FloatingPointError("The residual or its Jacobian is not finite.")
-        theta = lin.read().to("cpu", torch.float64)
+        theta = lin.read().cpu().to(torch.float64)
         accepted, noise = False, 1.0
         try:
             U, sigma, Vh = torch.linalg.svd(J @ S, full_matrices=False)

@@ -7,7 +7,7 @@ The package installs three console scripts. Every flag is listed here; `--help` 
 Trains one network on one problem and writes the run to `./runs/` in the working directory. A flag that is not given takes its value from the packaged `config.yaml` (or the file passed with `--config`); see the [configuration reference](config.md).
 
 ```bash
-pinnrl-train --pde burgers --arch fourier --epochs 2000
+pinnrl-train --pde burgers --optimizer lm --epochs 100
 pinnrl-train --pde heat --arch fourier --mode inverse --identify alpha --initial-guess alpha=0.5
 pinnrl-train --pde-file my_equation.yaml --arch feedforward --normalize
 ```
@@ -18,7 +18,7 @@ pinnrl-train --pde-file my_equation.yaml --arch feedforward --normalize
 |---|---|---|---|
 | `--pde` | a config key or display name (`heat`, `"Heat Equation"`) | `pde_type` of the config | The shipped problem to train |
 | `--pde-file` | path to a YAML file | none | Your own equations (see [Custom equations](../custom_equations.md#from-the-command-line)); replaces `--pde` |
-| `--arch` | `feedforward`, `resnet`, `fourier`, `siren`, `fno`, `attention`, `autoencoder` | required | The architecture |
+| `--arch` | `feedforward`, `resnet`, `fourier`, `siren`, `fno`, `attention`, `autoencoder` | `feedforward` with `--optimizer lm` or `filter`; otherwise the problem's own (`architecture` in its block of `config.yaml` or in the YAML spec), `fourier` when it names none | The architecture |
 | `--normalize` | flag | off | Non-dimensionalize the network: inputs mapped from the domain to $[-1, 1]$, outputs scaled by the `scales` of a `--pde-file` problem |
 | `--derivatives` | `auto`, `autograd`, `native` | `auto` | `auto`: the [compiled engine](../engine.md) wherever it applies, autograd elsewhere. `autograd`: never the engine. `native`: the earlier name of `auto` |
 | `--device` | `cpu`, `mps`, `cuda` | `device` of the config | An unavailable backend falls back to `cpu` |

@@ -28,7 +28,7 @@ Outside `forward`, a data weight of zero or less is replaced by 1.
 ## Command line
 
 ```bash
-pinnrl-train --pde <key> --arch <architecture> [options]
+pinnrl-train --pde <key> [--arch <architecture>] [options]
 ```
 
 Unset options come from the packaged `config.yaml`: its `training` block, the chosen `architectures` entry, and the PDE's block in `pde_configs`. Pass `--config my.yaml` to use your own.

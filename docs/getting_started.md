@@ -65,12 +65,13 @@ See [Custom equations](custom_equations.md) for systems, ODEs, callables and the
 ## From the command line
 
 ```bash
-pinnrl-train --pde burgers --arch fourier --epochs 2000 --device cpu
+pinnrl-train --pde burgers --optimizer lm --epochs 100
 ```
 
 - **`--pde`**: a key (`heat`, `heat_2d`, `wave`, `burgers`, `convection`, `kdv`, `allen_cahn`, `cahn_hilliard`, `black_scholes`, `pendulum`) or the display name (`"Burgers Equation"`).
-- **`--arch`**: the network architecture, here Fourier features.
-- **`--device`**: a device that is not available falls back to CPU.
+- **`--optimizer lm`**: Levenberg–Marquardt on a 3 × 32 network. It ends with the error against the exact solution: 3e-04 to 7e-04 on this problem (three runs).
+- **`--arch`**: the network architecture. Without it: `feedforward` with `lm` or `filter`, otherwise the problem's own (`resnet` for Burgers).
+- **`--device`**: `cpu`, `mps` or `cuda`. One that is not available falls back to CPU.
 - **Other settings**: they come from the packaged `config.yaml`. Override them with flags (see [Training](training.md)), or pass `--config my.yaml`.
 - **Engine**: `--derivatives auto` (the default) uses the compiled engine where it applies. `--derivatives autograd` switches it off.
 

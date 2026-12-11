@@ -114,7 +114,7 @@ In every case, run the baseline. The package is built so that you can.
 ## From the command line
 
 ```bash
-pinnrl-train --pde burgers --arch fourier --epochs 2000                          # results in ./runs/
+pinnrl-train --pde burgers --optimizer lm --epochs 100                           # an error of 3e-04 to 7e-04; results in ./runs/
 pinnrl-train --pde heat --arch fourier --mode inverse --identify alpha --initial-guess alpha=0.5
 pinnrl-dashboard                                                                 # http://127.0.0.1:8050/
 pinnrl-benchmark sampling --seeds 10                                             # uniform, stratified, RAD, RL bandit

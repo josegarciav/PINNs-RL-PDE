@@ -16,9 +16,14 @@ import torch
 import yaml
 
 from pinnrl import CustomPDE
-from pinnrl.config import DEFAULT_CONFIG_PATH, MODEL_KEYS, TRAINING_KEYS
+from pinnrl.config import DEFAULT_CONFIG_PATH, MODEL_KEYS, TRAINING_KEYS, device_for
 from pinnrl.pdes.catalog import from_catalog
-from pinnrl.training.train import closing_lines, relax_for_inverse, size_for_least_squares
+from pinnrl.training.train import (
+    choose_architecture,
+    closing_lines,
+    relax_for_inverse,
+    size_for_least_squares,
+)
 from pinnrl.training.trainer import duration
 
 
@@ -160,6 +165,54 @@ def test_the_command_line_sizes_a_least_squares_run_the_same_way():
     own = {"training": {"optimizer": "lm", "batch_size": 64}}
     size_for_least_squares(own, "feedforward")  # a file without the block
     assert own == {"training": {"optimizer": "lm", "batch_size": 64}}
+
+
+def test_the_command_line_chooses_an_architecture_when_none_is_named(monkeypatch, capsys):
+    with open(DEFAULT_CONFIG_PATH) as f:
+        config = yaml.safe_load(f)
+    assert choose_architecture(config, "heat") == "fourier"  # the problem's own
+    own = config["pde_configs"]["burgers"]["architecture"]
+    assert choose_architecture(config, "Burgers Equation") == own  # by its display name
+    for optimizer in ("lm", "filter"):
+        config["training"]["optimizer"] = optimizer
+        assert choose_architecture(config, "heat") == "feedforward"  # the small dense solve
+    spec = {"equations": "u_t - u_xx", "architecture": "siren"}
+    assert choose_architecture(config, None, spec) == "siren"  # a spec that names one keeps it
+    assert choose_architecture(config, None, {"equations": "u_t - u_xx"}) == "feedforward"
+    config["training"]["optimizer"] = "adam"
+    assert choose_architecture(config, None, {"equations": "u_t - u_xx"}) == "fourier"
+    bare = {"training": {"optimizer": "lm"}}  # a config file without the least_squares block
+    assert choose_architecture(bare, "heat") == "fourier"
+
+    # --arch is no longer required: the parser accepts a run without it
+    from pinnrl.training import train
+
+    seen = {}
+
+    def stop(yaml_config, pde_name, arch_type, *rest, **more):
+        seen["architecture"] = arch_type
+        raise SystemExit(0)
+
+    monkeypatch.setattr(train, "build_config_dict", stop)
+    monkeypatch.setattr("sys.argv", ["pinnrl-train", "--pde", "heat", "--optimizer", "lm"])
+    with pytest.raises(SystemExit) as stopped:
+        train.main()
+    assert stopped.value.code == 0 and seen["architecture"] == "feedforward"
+    monkeypatch.setattr("sys.argv", ["pinnrl-train", "--pde", "heat", "--arch", "resnet"])
+    with pytest.raises(SystemExit):
+        train.main()
+    assert seen["architecture"] == "resnet"
+
+
+def test_a_double_precision_run_leaves_the_apple_gpu(recwarn):
+    mps, cpu, cuda = torch.device("mps"), torch.device("cpu"), torch.device("cuda")
+    assert device_for(mps, "lm") == cpu and device_for(mps, "filter") == cpu  # float64 by default
+    assert device_for(mps, "adam", "float64") == cpu
+    assert len(recwarn) == 0  # a default device is replaced without a word
+    assert device_for(mps, "adam") == mps and device_for(mps, "lm", "float32") == mps
+    assert device_for(cuda, "lm") == cuda and device_for(cpu, "lm") == cpu
+    with pytest.warns(UserWarning, match="no float64"):
+        assert device_for(mps, "lm", named=True) == cpu  # a device that was asked for: said
 
 
 # ------------------------------------------------------------------ inverse runs
