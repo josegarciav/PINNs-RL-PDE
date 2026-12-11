@@ -33,6 +33,18 @@ place of a soliton does. The solve is repeated without its ten times weakest dir
 A measured error that moves with them hangs on rows that hardly determine it. The fit is
 trusted when ``left`` and ``moved`` are both under the tolerance.
 
+A third number is reported and is not yet part of ``trusted``. The network with its measured
+error taken off is measured again, on other points with other features:
+
+    again = |e_2| / |e|
+
+- ``e_2``: the measured error of ``u_theta - e``. Were ``e`` exact it would be zero.
+- What the first solve got wrong is still in ``u_theta - e``, whatever the cause: features
+  too coarse, or an error too large for the linearized equation. ``again`` is about the
+  share of ``e`` that is wrong, point by point.
+- It cannot see what no row determines (a pressure fixed up to a constant): the second
+  round is as blind to it as the first. ``moved`` is the check for that.
+
 When that fit is not trusted, a second one lets half of the features take the network's
 output as well as the point,
 
@@ -136,6 +148,18 @@ class _Corrected(torch.nn.Module):
         return self._base(z) + self.correction(z, self.head.weight)
 
 
+class _Frozen:
+    """``u_theta - e``: the network with a measured error taken off, as a fixed function."""
+
+    def __init__(self, corrected: _Corrected, coefficients: torch.Tensor):
+        self.corrected, self.coefficients = corrected, coefficients
+        self.conditions = getattr(corrected._base, "conditions", None)
+        self.built_in = getattr(corrected._base, "built_in", None)
+
+    def __call__(self, z: torch.Tensor) -> torch.Tensor:
+        return self.corrected._base(z) + self.corrected.correction(z, self.coefficients.to(z.dtype))  # fmt: skip
+
+
 @dataclass
 class ErrorFit:
     """A measured error, as a function and on a sample of points.
@@ -147,6 +171,9 @@ class ErrorFit:
             fitted to. About the share of the error that is missed.
         moved: The share of the measured error that changes when the solve drops its ten
             times weakest directions.
+        again: The error of the network with ``error`` taken off, measured the same way on
+            other points with other features, over the first: ``|e_2| / |e|``. About the
+            share of ``error`` that is wrong, at every point.
         trusted: ``left`` and ``moved`` are below the tolerance.
         scale: The scale of the features that was kept.
         output_features: The fit that was kept is the second one, whose features also take
@@ -167,6 +194,7 @@ class ErrorFit:
     solution: torch.Tensor
     tried: dict[float, float] = field(default_factory=dict)
     moved: float = 0.0
+    again: float = 0.0
     output_features: bool = False
     tried_output: dict[float, float] = field(default_factory=dict)
     _corrected: Any = field(default=None, repr=False)
@@ -275,10 +303,10 @@ def error_fit(
             solution = model(sample)
         lowest, highest = solution.min(0).values, solution.max(0).values
         own = (lowest, torch.where(highest > lowest, highest - lowest, torch.ones_like(lowest)))
-        best: tuple[float, float, _Corrected, torch.Tensor, bool, torch.Tensor] | None = None
+        best: dict[str, Any] | None = None
         tried: tuple[dict[float, float], dict[float, float]] = ({}, {})
         for second in (False, True):
-            if second and (not output_features or (best is not None and best[0] < tolerance)):
+            if second and (not output_features or (best is not None and best["left"] < tolerance)):  # fmt: skip
                 break
             rows, count = (2 * n_points, 3 * features // 2) if second else (n_points, features)
             for index, scale in enumerate(scales):
@@ -288,8 +316,24 @@ def error_fit(
                 r_fresh, J_fresh = _rows(pde, corrected, rows, draw=2)
                 left = float((r_fresh + J_fresh @ c).norm() / r_fresh.norm().clamp_min(1e-300))
                 tried[second][float(scale)] = left
-                if best is None or left < best[0]:
-                    best = (left, float(scale), corrected, c, second, _solve(r, J, rcond=1e-9))
+                if best is None or left < best["left"]:
+                    best = dict(left=left, scale=float(scale), corrected=corrected, c=c, second=second, stricter=_solve(r, J, rcond=1e-9), rows=rows, count=count, index=index)  # fmt: skip
+        assert best is not None
+        corrected, coefficients = best["corrected"], best["c"].reshape(best["corrected"].head.weight.shape)  # fmt: skip
+        # The second round: the corrected network measured the same way, on other points
+        # with other features. What it finds is what the first measurement got wrong.
+        frozen = _Frozen(corrected, coefficients)
+        own_again = None
+        if best["second"]:
+            with torch.no_grad():
+                values = frozen(sample)
+            lowest, highest = values.min(0).values, values.max(0).values
+            own_again = (lowest, torch.where(highest > lowest, highest - lowest, torch.ones_like(lowest)))  # fmt: skip
+        round_two = _Corrected(frozen, low, span, solution.shape[1], best["count"], best["scale"], seed + 50 + best["index"], own_again)  # fmt: skip
+        r, J = _rows(pde, round_two, best["rows"], draw=3)
+        c_again = _solve(r, J, rcond=1e-10).reshape(round_two.head.weight.shape)
+        with torch.no_grad():
+            second_error = -round_two.correction(sample, c_again.to(dtype))
     finally:
         model.train(was_training)
         torch.set_rng_state(kept_random)
@@ -301,18 +345,19 @@ def error_fit(
                 del pde._points_epoch
         else:
             pde._points_epoch = kept_epoch
-    assert best is not None
-    left, scale, corrected, c, second, stricter = best
-    coefficients = c.reshape(corrected.head.weight.shape)
+    left, scale, second, stricter = (best[k] for k in ("left", "scale", "second", "stricter"))
     with torch.no_grad():
         error = -corrected.correction(sample, coefficients.to(dtype))
         other = -corrected.correction(sample, stricter.reshape(coefficients.shape).to(dtype))
-    moved = float((error - other).double().norm() / error.double().norm().clamp_min(1e-300))
+    size = error.double().norm().clamp_min(1e-300)
+    moved = float((error - other).double().norm() / size)
+    again = float(second_error.double().norm() / size)
     truth = float((solution - error).double().pow(2).mean().sqrt()) + 1e-300
     return ErrorFit(
         relative_error=float(error.double().pow(2).mean().sqrt()) / truth,
         left=left,
         moved=moved,
+        again=again,
         trusted=left < tolerance and moved < tolerance,
         scale=scale,
         points=sample.detach().cpu(),

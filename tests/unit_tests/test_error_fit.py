@@ -100,6 +100,16 @@ def test_too_few_features_are_not_trusted():
     assert set(fit.tried_output) == {1.0}  # the second fit was made, and is no better
 
 
+def test_again_is_small_on_a_good_fit_and_large_on_a_poor_one():
+    """The corrected network measured again: what it finds is what the first fit missed."""
+    pde, model = _trained("heat", 12)
+    good = error_fit(pde, model, **SMALL)
+    poor = error_fit(pde, model, features=6, scales=(1.0,), n_points=800, output_features=False)
+    true, _ = _truth(pde, good)
+    assert good.again < 1e-2 and _rms(good.error - true) < 1e-2 * _rms(true)
+    assert poor.again > 0.1 and _rms(poor.error - true) > 0.1 * _rms(true)
+
+
 class _Front(torch.nn.Module):
     """A front of width 0.03 moving at speed 1, out of place by ``shift``."""
 
@@ -127,11 +137,13 @@ def test_a_front_out_of_place_needs_features_of_the_networks_output():
     true, exact = _truth(pde, first)
     assert not first.trusted and not first.output_features and first.tried_output == {}
     assert _rms(first.error - true) > 0.2 * _rms(true)  # thin in x and t: not resolved
+    assert first.again > 0.1  # and the second round says so
     fit = error_fit(pde, model, **SMALL)
     true, exact = _truth(pde, fit)
     assert fit.trusted and fit.output_features and fit.tried == first.tried
     assert fit.left == min(fit.tried_output.values()) and fit.tried_output[fit.scale] == fit.left
     assert _rms(fit.error - true) < 0.01 * _rms(true)  # smooth in (x, t, u)
+    assert fit.again < 0.01
     assert fit.relative_error == pytest.approx(_rms(true) / _rms(exact), rel=0.01)
     torch.testing.assert_close(fit.at(fit.points), fit.error)
 

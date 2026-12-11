@@ -243,6 +243,9 @@ def measure(pde: Any, model: torch.nn.Module, truth: Callable, with_map: bool = 
         field=rms(fit.error.double() - true) / rms(true),
         left=fit.left,
         moved=fit.moved,
+        again=getattr(
+            fit, "again", None
+        ),  # the second round; not in the package when cases 1-6 ran
         trusted=bool(fit.trusted),
         fit="second" if fit.output_features else "first",
         scale=fit.scale,
