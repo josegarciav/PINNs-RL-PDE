@@ -129,6 +129,32 @@ $$
     - **Where the network was meant to gain, it loses.** With the start unknown the classical estimator takes the start time as a third unknown and stays within 2.2 %. The network without an initial condition fits the records (misfit 0.93 mV) with $\bar g_{Na}$ off by 28 to 36 %.
     - **Times were not measured**: the machine was shared. Costs are in steps and solves.
 
+7. **The trust rule on 221 fits: a second measurement removes its false trusts, and no check separates good fits from bad** (`trust_build.py`, `trust_checks.py`, `trust.py`).
+
+    $$
+    \text{good fit:}\qquad \left|\frac{\text{measured}}{\text{true}} - 1\right| \le 0.1 \quad\text{and}\quad \frac{\lVert e - e_\text{true} \rVert}{\lVert e_\text{true} \rVert} \le 0.3
+    $$
+
+    - **The fits**: `error_fit` on 221 networks whose true error is known. The 29 catalog problems at 15 and 50 steps of `lm` (174), the heat equation by Adam (2), the Nagumo front at 100, 200 and 400 steps (9), and windows 0 and 1 of the two pulses at 40, 80 and 150 steps (36). Three seeds, but for Adam.
+    - **A good fit**: the size within 10 % of the true error and the field $e$ within 30 %. Fixed before any check was looked at. 181 fits are good and 40 are bad.
+    - **False trust**: a bad fit the rule trusts. **False refusal**: a good fit it refuses.
+    - **`again`** (`round2` in the scripts): the network with its measured error taken off, measured once more with other features on other points, $\lVert e_2 \rVert / \lVert e \rVert$. In the package as `ErrorFit.again`.
+    - **33 candidate checks**, each with its threshold set on seed 0 and scored on seeds 1 and 2.
+
+    | Rule | Seed 0, 75 fits: false trusts, false refusals | Seeds 1 and 2, 146 fits: false trusts, false refusals |
+    |---|---|---|
+    | As packaged: `left` and `moved` under 0.1 | 3, 6 | 4, 20 |
+    | `left` under 0.1 and `again` under 0.124 (set on seed 0) | 0, 4 | 0, 20 |
+    | `left`, `moved` and `again` under 0.1 | 0, 6 | 0, 23 |
+
+    1. **The packaged rule trusts 7 of the 40 bad fits.** Two KdV solitons at 15 steps (the field off by 36 %), two logistic runs that had failed (true error 1.0), and three fits early in training on the front and the FitzHugh–Nagumo pulse (errors of 4 to 13 %, the size off by 11 to 22 %).
+    2. **`again` removes all seven at the cost of three more refusals**: 29 of the 181 good fits refused, where 26 were. On the 152 fits the last rule trusts, the size is within 7 % and the field within 11 %.
+    3. **It is the only one of the 33 that does.** With `left` under 0.1, six other checks leave no false trust on seeds 1 and 2, and each refuses 50 to 117 of the 121 good fits there.
+    4. **No check separates the two kinds.** For every check, on one sample or on both, some good fit scores above some bad one. `again` is 0.75 on a good fit (a KdV soliton at 15 steps) and 0.13 on a bad one. A threshold trades false trusts for refusals and leaves no margin.
+    5. **On the pulses the rule refuses the best fits.** Of the 37 good fits on the front and the two pulses it refuses 12, every one at a true error under 1e-3, with `left` or `moved` between 0.10 and 0.66. Why the two rise as the error falls was not examined.
+    6. **Step 3 of the plan fails its kill rule.** The rule asked for `trusted` on three quarters of the windows. At 150 steps, the setting the march uses, the fit is trusted on 4 of the 12 measured (windows 0 and 1, both pulses, three seeds), though its size is within 4 % of the true error on 11 of them. A window's length is not set from its measured error.
+    7. **In sample.** `again` was chosen among 33 on these fits, and its threshold on seed 0 of them. The test on other models is experiment D13, with the rule written first: `again` and `moved` under 0.1 left two false trusts there, both on a ReLU network, so `trusted` was not changed. A check for that case, `jumps`, is under test in D13.
+
 ## What is new, and how sure
 
 | Candidate | Evidence | In print? (check of 2026-12-11) | Missing |
@@ -138,7 +164,7 @@ $$
 | `moved`: a check for errors the residual hardly determines | Finding 5, KdV on four fits | The quantity is classical; its use as an acceptance test not found | Experiment D13: it can be off without notice in single precision, and no check sees an error too large for first order |
 
 - **No new method here.** The estimator is a published kind. What was not found in print is a flag that says when not to believe it, tested on tens of problems with its false trusts counted.
-- **That flag is not reliable yet** (experiment D13, and the trust study running in this folder).
+- **That flag is not reliable yet**: 7 false trusts in 221 fits as packaged (finding 7), and a second measurement that removes them here fails on ReLU networks elsewhere (experiment D13).
 
 ## Files
 
@@ -150,4 +176,4 @@ $$
 | `table.py` | The tables above from `results/*.json` |
 | `inverse.py`, `inverse_single.py`, `inverse_march.py`, `inverse_unknown_start.py` | Finding 6: the records and the classical estimator; one network; the march; the unknown start |
 | `inverse_table.py` | The table of finding 6 from `results/inverse/*.json` |
-| `trust_build.py`, `trust_checks.py`, `trust.py` | The study of the trust rule: the networks, every candidate check on each, the score of each rule. Its result is not on this page yet |
+| `trust_build.py`, `trust_checks.py`, `trust.py` | Finding 7: the networks, every candidate check on each, the score of each rule (`trust.py rules`, `trust.py table`) |

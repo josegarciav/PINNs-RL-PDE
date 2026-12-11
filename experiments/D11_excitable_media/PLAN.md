@@ -45,13 +45,13 @@ $$
 
 1. Step 1: every single network fails on the two pulses; `lm` with the conditions built in solves Nagumo (README finding 1).
 2. Step 2: passed its kill rule on three seeds. Hodgkin–Huxley 9.2e-04 to 2.2e-03 on $V$ and FitzHugh–Nagumo 1.3e-02 to 1.4e-02 on $v$ at 150 steps a window (finding 2).
-3. Step 3: not run. `error_fit` is not trusted on any window (finding 4); features of the network's output and the check `moved` came of it and are in the package (finding 5).
+3. Step 3: not run. `error_fit` is not trusted on any window (finding 4); features of the network's output and the check `moved` came of it and are in the package (finding 5). Measured on 2026-12-11 (finding 7): trusted on 4 of 12 windows at 150 steps, so the kill rule fails.
 4. Step 4: not run.
 
 ## Next
 
 1. Other stimuli on the cable: a train of pulses, two pulses meeting.
-2. Step 3 is not ready. The reason given here before (a fit that misses 49 % of the field, refused by a hair) was wrong and is corrected in the README, finding 5: on the first window of FitzHugh–Nagumo the fit is good (13 % of the field) and the rule refuses it. The rule itself is under study (`trust_build.py`, `trust_checks.py`, `trust.py`): every candidate check on about 220 networks, thresholds set on seed 0 and scored on seeds 1 and 2. Then a window halved on its measured error.
+2. Step 3 is dropped by its kill rule (README, finding 7). At 150 steps `error_fit` is trusted on 4 of 12 windows, where three quarters were asked, though its size is within 4 % on 11. The trust study scored 33 checks on 221 fits: a second measurement (`again`) removes the 7 false trusts and no check separates good fits from bad. Step 3 comes back only with a flag that passes a test written beforehand and trusts errors under 1e-3.
 3. Steps to the end of a window by its loss in place of a fixed 150.
 4. Done: `march` is in the package, one call that returns the windows as one function (`pinnrl.training.march`, `CustomPDE.march`). `march.py` here stays as the prototype the results were made with.
 5. Done (README, finding 6): the conductances from the potential at three points. One network with the records recovers them within 2.4 %; the classical estimator within 0.7 % at a fraction of the cost; with the start unknown the network fails.
