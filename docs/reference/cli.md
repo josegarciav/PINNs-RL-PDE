@@ -66,7 +66,7 @@ pinnrl-train --pde-file my_equation.yaml --arch feedforward --normalize
 | `--obs-points` | 200 | Number of synthetic observation points when no file is given |
 | `--obs-noise` | 0.01 | Standard deviation of the noise added to synthetic observations |
 
-For inverse runs start from `--weight-decay 0 --gradient-clipping 0`; the packaged regularization biases the estimate ([troubleshooting](../troubleshooting.md#an-identified-parameter-stalls-12-from-the-truth)).
+An inverse run (`--mode inverse` or `--identify`) takes no weight decay and no gradient clipping unless the two flags name them; the packaged values bias the estimate ([troubleshooting](../troubleshooting.md#an-identified-parameter-stalls-12-from-the-truth)).
 
 **The Well datasets**
 

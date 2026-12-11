@@ -42,11 +42,11 @@ Each block describes one problem: `name`, the default `architecture`, `input_dim
 | `num_boundary_points` | 5000 | Points per boundary face |
 | `num_initial_points` | 5000 | Points on the initial condition |
 | `collocation_distribution` | `uniform` | `uniform`, `stratified`, `residual_based` (RAD) or `adaptive` (the RL bandit, experimental) |
-| `optimizer` | `adam` | `adam`, `lbfgs` or `adam_lbfgs` |
+| `optimizer` | `adam` | `adam`, `lbfgs`, `adam_lbfgs`, `lm` or `filter` |
 | `adam_lbfgs_switch_ratio` | 0.7 | Fraction of the epochs in the Adam phase |
 | `optimizer_config.learning_rate` | 0.005 | Learning rate |
-| `optimizer_config.weight_decay` | 0.0005 | L2 coefficient on the weights; set it to 0 for inverse problems |
-| `gradient_clipping` | 1.0 (not in the file; the default of `TrainingConfig`) | Maximum gradient norm; 0 disables it, as inverse problems need |
+| `optimizer_config.weight_decay` | 0.0005 | L2 coefficient on the weights; 0 in an inverse run (the `inverse_training` block below) |
+| `gradient_clipping` | 1.0 (not in the file; the default of `TrainingConfig`) | Maximum gradient norm; 0 disables it, and 0 it is in an inverse run |
 | `scheduler_type` | `cosine` | `cosine`, `reduce_lr` or `constant`; `warmup_epochs` (0) ramps the rate linearly first |
 | `reduce_lr_params` | `factor` 0.5, `patience` 50, `min_lr` 1e-6 | The plateau scheduler, and the floor of the cosine one |
 | `lbfgs` | `history_size` 50, `max_iter` 20, `line_search_fn` `strong_wolfe`, `tolerance_grad` 1e-7, `tolerance_change` 1e-9 | Passed to `torch.optim.LBFGS` |
@@ -58,6 +58,18 @@ Each block describes one problem: `name`, the default `architecture`, `input_dim
 | `early_stopping` | `enabled` `true`, `patience` 100, `min_delta` 1e-7 | On the validation loss |
 
 `CustomPDE.build_trainer(**training)` takes the same keys as keyword arguments (`learning_rate` and `weight_decay` at the top level), over the packaged values.
+
+## `least_squares` and `inverse_training`
+
+Two blocks hold the defaults that follow the optimizer and the problem. Each replaces values of the blocks above wherever the call names nothing else; a config file of your own without the block keeps its own values.
+
+| Block | When | Values |
+|---|---|---|
+| `least_squares` | `optimizer` is `lm` or `filter`, in `CustomPDE.build_trainer` | `architecture` `feedforward`, with `model` `hidden_dims` [32, 32, 32] and `layer_norm` `false`; for `lm` 2,000 collocation points, 500 on the boundary and 500 on the initial line; for `filter` batches of 48 with 4 and 8 |
+| `inverse_training` | an inverse run, in `CustomPDE.build_trainer` and `pinnrl-train` | `weight_decay` 0, `gradient_clipping` 0 |
+
+- **Why `least_squares`**: both optimizers solve a dense system in the weights at every step. The packaged networks have 100,000 to 1.3 million weights.
+- **Why `inverse_training`**: weight decay and clipping bias an identified parameter by 1 to 2 % ([troubleshooting](../troubleshooting.md#an-identified-parameter-stalls-12-from-the-truth)).
 
 ## `rl`
 

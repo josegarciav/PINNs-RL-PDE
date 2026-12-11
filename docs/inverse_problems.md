@@ -41,7 +41,7 @@ What the run does:
 | `--obs-noise` | 0.01 | Standard deviation of their Gaussian noise |
 | `--obs-path file.npz` | none | Your own observations (see [Your own measurements](#your-own-measurements)) |
 
-The command above keeps the packaged weight decay and gradient clipping. Add `--weight-decay 0 --gradient-clipping 0` for an accurate estimate (see [below](#regularisation-defaults-for-inverse-runs)).
+An inverse run takes no weight decay and no gradient clipping unless `--weight-decay` or `--gradient-clipping` names one (see [below](#regularisation-defaults-for-inverse-runs)).
 
 ## Python
 
@@ -103,7 +103,10 @@ print(pde.get_trainable_parameter_values())          # notebook 05 recovers abou
 
 ### Regularisation defaults for inverse runs
 
-The packaged defaults are forward-fit defaults. An inverse run must start from `weight_decay=0` and `gradient_clipping=0`.
+The packaged weight decay and gradient clipping are forward-fit defaults. An inverse run must start from `weight_decay=0` and `gradient_clipping=0`.
+
+- **`pde.build_trainer(...)` and `pinnrl-train`** do this on their own for a problem with trainable parameters or unknown functions, or with `mode="inverse"` (the `inverse_training:` block of `config.yaml`). A value you name is kept.
+- **A `TrainingConfig` built by hand**, as in the example above, takes what you write: set both to 0.
 
 | Setting | Packaged default | Inverse runs | Why |
 |---|---|---|---|

@@ -83,7 +83,7 @@ $$
 
 - **Cause:** weight decay and gradient clipping act as priors on the network, and the parameter absorbs them.
 - **Evidence:** the heat diffusivity stalled at 1.5–2 % with them; the floor is 0.1–0.2 % without (F01, D01).
-- **Fix:** `weight_decay=0`, `gradient_clipping=0` (`--weight-decay 0 --gradient-clipping 0`).
+- **Fix:** `weight_decay=0`, `gradient_clipping=0`. `pde.build_trainer(...)` and `pinnrl-train` set both for an inverse run unless you name them; a `TrainingConfig` built by hand, or a config file of your own, needs them written.
 
 ### The estimate is confidently wrong
 

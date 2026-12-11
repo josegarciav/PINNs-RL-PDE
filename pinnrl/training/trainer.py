@@ -116,6 +116,11 @@ def _in_precision(method):
     return wrapped
 
 
+def duration(seconds: float) -> str:
+    """A duration for a person: ``29 s`` under two minutes, ``3.4 min`` above."""
+    return f"{seconds:.0f} s" if seconds < 120.0 else f"{seconds / 60.0:.1f} min"
+
+
 def _as_float(value):
     return value.item() if isinstance(value, torch.Tensor) else value
 
@@ -1182,7 +1187,7 @@ class PDETrainer:
 
         # End of training
         train_time = (datetime.now() - start_time).total_seconds() / 60.0
-        self.logger.info(f"Training completed in {train_time} minutes")
+        self.logger.info(f"Training completed in {duration(60.0 * train_time)}")
 
         # Save final visualizations and metrics
         if experiment_dir:

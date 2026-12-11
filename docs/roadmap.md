@@ -40,10 +40,10 @@ The package is free and open source, and it has to be easy before it is anything
 | 4 | The first example is slow and mediocre | README: 150 s without output for an error of 0.7 to 1.4 %, on a network of 1.3 million weights that the compiled step does not cover | Done: three lines after the problem, 5e-05 to 1e-04 in 50 steps of `lm`; install and this example open the README |
 | 5 | The packaged defaults | 7 × 128 with layer normalization at a rate of 5e-3: 6.7 % where the `lm` recipe gives 1e-05. `build_trainer(optimizer="lm")` alone did not end its first step | Done for `lm` and `filter`: a 3 × 32 network and the recipe's points. Next: scaled inputs by default, once measured on the catalog; the Adam defaults |
 | 6 | The first command | `pinnrl-train --pde burgers --arch fourier --epochs 2000`: an estimate of 16 minutes, a loss of 9.8e+05 at epoch 2 | Next |
-| 7 | The inverse pages disagree | One example keeps the weight decay and clipping that the other page says an inverse run must switch off | Next |
+| 7 | The inverse pages disagree | One example keeps the weight decay and clipping that the other page says an inverse run must switch off | Done: an inverse run takes neither unless named, in `build_trainer` and in `pinnrl-train` |
 | 8 | No runnable example of an uncertainty | The function is named and its result is a raw record of tensors | Next |
 | 9 | Too many ideas before a result | Two catalogues, three ways to build a problem, two training loops, experiment codes in the README before any code | Next |
-| 10 | Noise | A warning on every inverse run, a Python range in the README that the package does not enforce, a duration printed with 16 digits | Next |
+| 10 | Noise | A warning on every inverse run, a Python range in the README that the package does not enforce, a duration printed with 16 digits | Done: the three of them. `pinnrl-train` now ends with the error and the identified values |
 
 ## Research bets: accuracy per second
 

@@ -747,6 +747,11 @@ class CustomPDE(PDEBase):
         network without layer normalization, and 2,000 points for ``lm`` or
         batches of 48 for ``filter``. Whatever is named in the call, or in the
         problem's own ``architecture``, is kept.
+
+        An inverse run (``mode="inverse"``, or a problem with trainable
+        parameters or unknown functions) takes no weight decay and no clipping
+        of the gradient (the ``inverse_training:`` block of ``config.yaml``) unless the
+        call names them: both bias the identified parameter.
         """
         from pinnrl.config import (  # fmt: skip
             DEFAULT_CONFIG_PATH,
@@ -772,7 +777,15 @@ class CustomPDE(PDEBase):
                 training_cfg[key] = value
         if (self.config.trainable_parameters or self._unknown_names) and "mode" not in training:
             training_cfg["mode"] = "inverse"
-        # The defaults that follow the optimizer: under what the caller names, over the rest.
+        # The defaults that follow the problem and the optimizer: under what the caller
+        # names, over the rest.
+        if training_cfg.get("mode") == "inverse":
+            relaxed = defaults.get("inverse_training") or {}
+            named = {**training, **(training.get("optimizer_config") or {})}
+            if "weight_decay" in relaxed and "weight_decay" not in named:
+                training_cfg.setdefault("optimizer_config", {})["weight_decay"] = relaxed["weight_decay"]  # fmt: skip
+            if "gradient_clipping" in relaxed and "gradient_clipping" not in named:
+                training_cfg["gradient_clipping"] = relaxed["gradient_clipping"]
         squares: Mapping[str, Any] = {}
         if training_cfg.get("optimizer") in ("lm", "filter"):
             squares = defaults.get("least_squares") or {}

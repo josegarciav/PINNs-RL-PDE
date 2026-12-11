@@ -210,6 +210,55 @@ def build_config_dict(
     return config
 
 
+def closing_lines(pde, model) -> list[str]:
+    """What a run found, in a line each: the error where it can be known, and the unknowns."""
+    lines = []
+    if getattr(pde, "has_exact_solution", False):
+        error = pde.validate(model)["l2_error"]
+        lines.append(f"Relative L2 error against the exact solution: {error:.2e}")
+    found = pde.get_trainable_parameter_values()
+    if found:
+        lines.append("Identified: " + ", ".join(f"{name} = {value:.6g}" for name, value in found.items()))  # fmt: skip
+    return lines
+
+
+def size_for_least_squares(yaml_config: dict, architecture: str, named=()) -> None:
+    """With the optimizer ``lm`` or ``filter``: the ``least_squares:`` block over the sizes.
+
+    Both solve a dense system in the weights at every step, so the points of the block
+    replace those of ``training:`` and its ``model`` replaces keys of its ``architecture``
+    (3 x 32 without layer normalization for ``feedforward``). Another architecture keeps its
+    own block; what the caller ``named`` is kept, and so is everything in a config file that
+    has no ``least_squares:`` block.
+    """
+    training = yaml_config.setdefault("training", {})
+    block = yaml_config.get("least_squares") or {}
+    optimizer = training.get("optimizer")
+    if optimizer not in ("lm", "filter") or not block:
+        return
+    for key, value in (block.get(optimizer) or {}).items():
+        if key not in named:
+            training[key] = value
+    if architecture == block.get("architecture"):
+        own = yaml_config.setdefault("architectures", {}).setdefault(architecture, {})
+        own.update(block.get("model") or {})
+
+
+def relax_for_inverse(yaml_config: dict, named=()) -> None:
+    """For an inverse run: the ``inverse_training:`` block over the ``training:`` block.
+
+    The packaged weight decay and clipping of the gradient are for a forward fit; in an
+    inverse run both bias the identified parameter. What the caller ``named`` is kept, and
+    so is everything in a config file that has no ``inverse_training:`` block.
+    """
+    training = yaml_config.setdefault("training", {})
+    relaxed = yaml_config.get("inverse_training") or {}
+    if "weight_decay" in relaxed and "weight_decay" not in named:
+        training.setdefault("optimizer_config", {})["weight_decay"] = relaxed["weight_decay"]
+    if "gradient_clipping" in relaxed and "gradient_clipping" not in named:
+        training["gradient_clipping"] = relaxed["gradient_clipping"]
+
+
 def create_pde(config_dict, device):
     """Create the PDE described by a ``build_config_dict`` result.
 
@@ -434,6 +483,8 @@ def run_training(config_dict, device):
         trainer.train(experiment_dir=str(experiment_dir))
 
         print("Training completed successfully.")
+        for line in closing_lines(pde, model):
+            print(line)
 
     except Exception as e:
         # Record the failure for the dashboard, then let the traceback surface.
@@ -725,6 +776,18 @@ def main():
         yaml_config.setdefault("training", {}).setdefault("optimizer_config", {})[
             "weight_decay"
         ] = args.weight_decay
+    points = {
+        "batch_size": args.batch_size,
+        "num_collocation_points": args.collocation_points,
+        "num_boundary_points": args.boundary_points,
+        "num_initial_points": args.initial_points,
+    }
+    size_for_least_squares(
+        yaml_config, args.arch, [name for name, value in points.items() if value is not None]
+    )
+    if yaml_config.get("training", {}).get("mode") == "inverse" or args.identify:
+        flags = {"weight_decay": args.weight_decay, "gradient_clipping": args.gradient_clipping}
+        relax_for_inverse(yaml_config, [name for name, value in flags.items() if value is not None])
 
     device = resolve_device(yaml_config.get("device", "cpu"))
     dataset_block = None

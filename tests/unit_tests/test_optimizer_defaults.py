@@ -1,9 +1,12 @@
-"""The defaults of ``build_trainer`` follow the optimizer.
+"""The defaults of ``build_trainer`` follow the optimizer and the problem.
 
-``lm`` and ``filter`` solve a dense system in the weights at every step. With the packaged
-network of 1.3 million weights their first step does not end, so with those optimizers the
-network and the points come from the ``least_squares:`` block of ``config.yaml``, wherever
-the caller names nothing else.
+- ``lm`` and ``filter`` solve a dense system in the weights at every step. With the packaged
+  network of 1.3 million weights their first step does not end, so with those optimizers
+  the network and the points come from the ``least_squares:`` block of ``config.yaml``.
+- The packaged weight decay and clipping of the gradient bias an identified parameter, so
+  an inverse run takes the ``inverse_training:`` block: neither.
+
+Both apply wherever the caller names nothing else.
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ import yaml
 from pinnrl import CustomPDE
 from pinnrl.config import DEFAULT_CONFIG_PATH, MODEL_KEYS, TRAINING_KEYS
 from pinnrl.pdes.catalog import from_catalog
+from pinnrl.training.train import closing_lines, relax_for_inverse, size_for_least_squares
+from pinnrl.training.trainer import duration
 
 
 def heat(**options) -> CustomPDE:
@@ -132,3 +137,111 @@ def test_the_first_example_of_the_readme_trains():
     trainer.train_steps(num_steps=8, resample_every=5)
     after = pde.validate(trainer.model)["l2_error"]
     assert after < 0.05 * before
+
+
+def test_the_command_line_sizes_a_least_squares_run_the_same_way():
+    with open(DEFAULT_CONFIG_PATH) as f:
+        config = yaml.safe_load(f)
+    before = yaml.safe_dump(config)
+    size_for_least_squares(config, "feedforward")  # the optimizer is adam: nothing changes
+    assert yaml.safe_dump(config) == before
+    config["training"]["optimizer"] = "lm"
+    size_for_least_squares(config, "feedforward", named=["batch_size"])  # --batch-size was given
+    assert config["architectures"]["feedforward"]["hidden_dims"] == [32, 32, 32]
+    assert config["architectures"]["feedforward"]["layer_norm"] is False
+    assert config["training"]["num_collocation_points"] == 2000
+    assert config["training"]["batch_size"] == yaml.safe_load(before)["training"]["batch_size"]
+    with open(DEFAULT_CONFIG_PATH) as f:
+        config = yaml.safe_load(f)
+    config["training"]["optimizer"] = "filter"
+    size_for_least_squares(config, "fourier")  # another architecture keeps its own block
+    assert config["architectures"]["fourier"] == yaml.safe_load(before)["architectures"]["fourier"]
+    assert config["training"]["batch_size"] == 48
+    own = {"training": {"optimizer": "lm", "batch_size": 64}}
+    size_for_least_squares(own, "feedforward")  # a file without the block
+    assert own == {"training": {"optimizer": "lm", "batch_size": 64}}
+
+
+# ------------------------------------------------------------------ inverse runs
+def regularization(trainer) -> tuple[float, float]:
+    return trainer.config.training.weight_decay, trainer.config.training.gradient_clipping
+
+
+def packaged() -> dict:
+    with open(DEFAULT_CONFIG_PATH) as f:
+        return yaml.safe_load(f)
+
+
+def test_a_forward_run_keeps_the_packaged_decay_and_clipping():
+    trainer = heat().build_trainer("feedforward")
+    assert trainer.config.training.mode == "forward"
+    assert regularization(trainer) == (packaged()["training"]["optimizer_config"]["weight_decay"], 1.0)  # fmt: skip
+    assert regularization(trainer)[0] > 0
+
+
+def test_an_inverse_run_takes_no_decay_and_no_clipping():
+    trainer = heat(trainable_parameters=["alpha"]).build_trainer("feedforward")
+    assert trainer.config.training.mode == "inverse"
+    assert regularization(trainer) == (0.0, 0.0)
+    assert regularization(heat().build_trainer("feedforward", mode="inverse")) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "named, expected",
+    [
+        ({"weight_decay": 1e-4}, (1e-4, 0.0)),
+        ({"gradient_clipping": 0.5}, (0.0, 0.5)),
+        ({"optimizer_config": {"weight_decay": 2e-4}}, (2e-4, 0.0)),
+        ({"optimizer_config": {"learning_rate": 1e-3}}, (0.0, 0.0)),
+    ],
+)
+def test_what_an_inverse_run_names_is_kept(named, expected):
+    trainer = heat(trainable_parameters=["alpha"]).build_trainer("feedforward", **named)
+    assert regularization(trainer) == expected
+
+
+def test_an_inverse_run_from_a_file_without_the_block_keeps_its_values(tmp_path):
+    own = packaged()
+    del own["inverse_training"]
+    own["training"]["optimizer_config"]["weight_decay"] = 3e-4
+    own["training"]["gradient_clipping"] = 0.7
+    path = tmp_path / "own.yaml"
+    path.write_text(yaml.safe_dump(own))
+    trainer = heat(trainable_parameters=["alpha"]).build_trainer("feedforward", config_path=str(path))  # fmt: skip
+    assert regularization(trainer) == (3e-4, 0.7)
+
+
+def test_the_command_line_relaxes_an_inverse_run_the_same_way():
+    config = packaged()
+    relax_for_inverse(config)
+    assert config["training"]["optimizer_config"]["weight_decay"] == 0.0
+    assert config["training"]["gradient_clipping"] == 0.0
+    config = packaged()
+    relax_for_inverse(config, named=["weight_decay"])  # --weight-decay was given
+    assert config["training"]["optimizer_config"]["weight_decay"] == packaged()["training"]["optimizer_config"]["weight_decay"]  # fmt: skip
+    assert config["training"]["gradient_clipping"] == 0.0
+    own = {"training": {"optimizer_config": {"weight_decay": 3e-4}}}
+    relax_for_inverse(own)  # a file without the block
+    assert own == {"training": {"optimizer_config": {"weight_decay": 3e-4}}}
+
+
+def test_the_inverse_block_holds_only_what_is_documented():
+    assert packaged()["inverse_training"] == {"weight_decay": 0.0, "gradient_clipping": 0.0}
+
+
+# ------------------------------------------------------------------ what a run says at its end
+def test_a_duration_is_written_for_a_person():
+    assert duration(29.0214170) == "29 s"
+    assert duration(119.4) == "119 s"
+    assert duration(204.0) == "3.4 min"
+
+
+def test_the_command_line_closes_with_the_error_and_the_unknowns():
+    forward = heat()
+    lines = closing_lines(forward, forward.build_trainer(optimizer="lm").model)
+    assert len(lines) == 1 and lines[0].startswith("Relative L2 error against the exact solution: ")
+    inverse = heat(trainable_parameters=["alpha"])
+    lines = closing_lines(inverse, inverse.build_trainer("feedforward", model={"hidden_dims": [8]}).model)  # fmt: skip
+    assert lines[1] == "Identified: alpha = 0.1"
+    unknown = CustomPDE("u_t - u_xx", domain={"x": (0, 1), "t": (0, 1)}, initial_condition="sin(pi*x)", boundary_conditions={"dirichlet": 0.0})  # fmt: skip
+    assert closing_lines(unknown, unknown.build_trainer(optimizer="lm").model) == []

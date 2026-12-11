@@ -642,7 +642,8 @@ def run_step(
         for name, v in zip(spec.parameters, parameters, strict=True)
         if name in spec.trainable and isinstance(v, torch.Tensor)
     ]
-    values = [float(v) for v in parameters]
+    # Detached first: float() of a tensor that requires a gradient warns in newer PyTorch.
+    values = [float(v.detach()) if isinstance(v, torch.Tensor) else float(v) for v in parameters]
     points = x.detach().contiguous()
     n, d = points.shape
     slope = [1.0] * d

@@ -336,6 +336,15 @@ training:
     cap: 1.0e+20    # no variance above cap times prior
   precision: "auto"  # "auto" (float64 with lm and filter, else float32) | "float32" | "float64"
 
+# With mode "inverse", CustomPDE.build_trainer and pinnrl-train take these in place of the
+# values above wherever the caller names nothing else. The weight decay and the clipping
+# of the gradient are for a forward fit: in an inverse run they leave an error of about
+# 2 % in the identified parameter, against 0.1 to 0.2 % without them (experiments F01, D01).
+# A config file of your own without this block keeps its own values.
+inverse_training:
+  weight_decay: 0.0
+  gradient_clipping: 0.0
+
 # With the optimizers "lm" and "filter", CustomPDE.build_trainer takes these in place of
 # the blocks above wherever the caller names nothing else. Both optimizers solve a dense
 # system in the weights at every step, so the network must be small (3 x 32 is 2,241

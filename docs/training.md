@@ -83,8 +83,8 @@ Defaults are the values of the `training` block of the packaged `config.yaml`. T
 | `optimizer` | `--optimizer` | `adam` | `adam`, `lbfgs`, `adam_lbfgs` (Adam first, then L-BFGS), `lm` (Levenberg–Marquardt) or `filter` (a Kalman filter), both below |
 | `adam_lbfgs_switch_ratio` | none | 0.7 | Fraction of the epochs spent in the Adam phase |
 | `optimizer_config.learning_rate` | `--lr` | 0.005 | Learning rate |
-| `optimizer_config.weight_decay` | `--weight-decay` | 0.0005 | L2 penalty on the network weights (Adam only) |
-| `gradient_clipping` | `--gradient-clipping` | 1.0 | Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of `TrainingConfig` |
+| `optimizer_config.weight_decay` | `--weight-decay` | 0.0005; 0 in an inverse run | L2 penalty on the network weights (Adam only) |
+| `gradient_clipping` | `--gradient-clipping` | 1.0; 0 in an inverse run | Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of `TrainingConfig` |
 | `lbfgs` | none | `history_size` 50, `max_iter` 20, `line_search_fn` `strong_wolfe`, `tolerance_grad` 1e-7, `tolerance_change` 1e-9 | Passed to `torch.optim.LBFGS` |
 | `lm` | none | `damping` 1e-3, `tries` 8, `last_layer` `trained`, `warm_steps` 60 | Levenberg–Marquardt: the first damping, the dampings tried per step, and the last layer `trained` or `solved` (below) |
 | `filter` | none | `prior` 1, `memory` 25, `shortest` 20, `cap` 1e20 | The Kalman filter: the first variance of a weight, the memory, and the cap on a variance |
