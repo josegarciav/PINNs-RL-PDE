@@ -107,7 +107,9 @@ class _TaylorModel(torch.nn.Module):
         alphas, coefficients = self._jet_of(len(self.calls), base)
         coefficients = coefficients.detach().requires_grad_(True)
         delta = z.to(coefficients.dtype) - base.to(coefficients.dtype)
-        out = torch.zeros_like(coefficients[:, :, 0])
+        # No multi-index: the loss does not use this evaluation (the free side of a
+        # condition on one side), and the zeros it gets go nowhere.
+        out = coefficients.new_zeros(coefficients.shape[:2])
         for a, alpha in enumerate(alphas):
             term = coefficients[:, :, a]
             for axis, count in enumerate(alpha):

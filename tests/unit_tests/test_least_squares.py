@@ -73,6 +73,15 @@ PROBLEMS = {
         ),
         {},
     ),
+    "a condition on one side only": (
+        lambda: CustomPDE(
+            "u_t + u_x",
+            domain=DOMAIN,
+            initial_condition="sin(pi*x)",
+            boundary_conditions={"dirichlet": {"left": "-sin(pi*t)"}},
+        ),
+        {},
+    ),
     "trainable parameters": (
         lambda: CustomPDE(
             "u_t - alpha*u_xx + beta*u^2",
@@ -618,8 +627,10 @@ def test_the_configuration_checks_the_new_options():
     assert config.lm.damping == 0.01 and config.lm.tries == 8 and config.precision == "auto"
     with pytest.raises(ValueError, match="precision"):
         TrainingConfig.from_dict({**base, "precision": "float16"})
-    with pytest.raises(ValueError, match="'lm'"):
+    with pytest.raises(ValueError, match="unknown optimizer 'newton'; known: .*filter, lbfgs, lm"):
         TrainingConfig.from_dict({**base, "optimizer": "newton"})
+    with pytest.raises(ValueError, match="did you mean 'stratified'"):
+        TrainingConfig.from_dict({**base, "collocation_distribution": "stratify"})
     config = TrainingConfig.from_dict({**base, "optimizer": "filter", "filter": {"memory": "50"}})
     assert config.filter.memory == 50.0 and config.filter.cap == 1e20
 

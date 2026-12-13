@@ -275,7 +275,7 @@ def test_generate_collocation_residual_based():
 def test_generate_collocation_unknown_strategy():
     """Unknown sampling strategy raises ValueError."""
     pde = _make_heat_pde()
-    with pytest.raises(ValueError, match="Unknown sampling strategy"):
+    with pytest.raises(ValueError, match="unknown sampling strategy 'banana'; known: adaptive"):
         pde.generate_collocation_points(100, strategy="banana")
 
 

@@ -23,6 +23,11 @@ Each class has two faces:
 - `reference`: the reference solver, an ODE integrator or the **method of lines** (space derivatives replaced by differences on a grid, which leaves ODEs in time).
 - `custom_pde()`: the same equations with their inputs, scales and sensors, for the PINN.
 
+Train a network form with scaled inputs and outputs, `pde.build_trainer(normalize=True)`:
+
+- **Why**: its fields are in physical units, a temperature near 350 K next to a moisture ratio near 1.
+- **Measured** (the five optimizers on the four forms, short runs of a 2 × 16 network): with scaling the loss falls on all 20 pairs, on two seeds. Without it, it ends above the untrained network's on 3 of the 20 and does not move on 1 (one seed).
+
 ### The falling-film evaporator
 
 - **Falling film**: a thin liquid film that runs down the inside of a steam-heated tube and boils as it goes, which concentrates the liquid.

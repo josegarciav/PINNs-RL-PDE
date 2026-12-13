@@ -11,7 +11,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from pinnrl.config import unknown_names
+from pinnrl.config import SAMPLERS, unknown_names
 
 
 @dataclass
@@ -1212,7 +1212,7 @@ class PDEBase:
                     self, model, num_points, progress=kwargs.get("progress", 0.0)
                 )
         else:
-            raise ValueError(f"Unknown sampling strategy: {strategy}")
+            raise ValueError(unknown_names("sampling strategy", [strategy], SAMPLERS))
 
         # Ensure the points are on the correct device before returning
         x = x.to(self.device)

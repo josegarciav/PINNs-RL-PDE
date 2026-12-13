@@ -173,7 +173,7 @@ class TimeSeries:
         """The signal at ``t`` (any shape), with ``t``'s dtype and device; no gradient flows."""
         tt = self._t_torch.to(device=t.device, dtype=torch.float64)
         vv = self._v_torch.to(device=t.device, dtype=torch.float64)
-        q = t.detach().to(torch.float64).reshape(-1)
+        q = t.detach().to(torch.float64).reshape(-1).contiguous()  # a column of a batch is not
         idx = torch.searchsorted(tt, q, right=True).clamp(1, tt.numel() - 1)
         t0, t1 = tt[idx - 1], tt[idx]
         v0, v1 = vv[idx - 1], vv[idx]

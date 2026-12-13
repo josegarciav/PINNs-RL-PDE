@@ -130,6 +130,13 @@ def unknown_names(what: str, given: Iterable[Any], known: Iterable[str]) -> str:
     return f"unknown {what} {', '.join(parts)}; known: {', '.join(known)}"
 
 
+#: The optimizers :class:`~pinnrl.training.PDETrainer` runs (``training.optimizer``).
+OPTIMIZERS = ("adam", "lbfgs", "adam_lbfgs", "lm", "filter")
+
+#: The ways of choosing the residual points (``training.collocation_distribution``).
+SAMPLERS = ("uniform", "stratified", "residual_based", "adaptive")
+
+
 def _lbfgs_value(key: str, value: Any) -> Any:
     """Coerce YAML L-BFGS settings (``1e-7`` parses as a string) to their field types."""
     if key in ("tolerance_grad", "tolerance_change"):
@@ -282,10 +289,11 @@ class TrainingConfig:
             self.lm = LMConfig()
         if self.filter is None:
             self.filter = FilterConfig()
-        if self.optimizer not in ("adam", "lbfgs", "adam_lbfgs", "lm", "filter"):
+        if self.optimizer not in OPTIMIZERS:
+            raise ValueError(unknown_names("optimizer", [self.optimizer], OPTIMIZERS))
+        if self.collocation_distribution not in SAMPLERS:
             raise ValueError(
-                f"Invalid optimizer '{self.optimizer}'. "
-                "Choose from 'adam', 'lbfgs', 'adam_lbfgs', 'lm', or 'filter'."
+                unknown_names("collocation_distribution", [self.collocation_distribution], SAMPLERS)
             )
         if self.precision not in ("auto", "float32", "float64"):
             raise ValueError(

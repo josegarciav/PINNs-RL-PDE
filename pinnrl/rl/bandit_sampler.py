@@ -118,7 +118,8 @@ class ResidualBanditSampler:
         """Probe random cells, push rewards to the agent, and return the state.
 
         ``probe_points`` random points in each of ``min(probe_cells, n_cells)``
-        distinct cells are scored by ``|residual|``. The state is
+        distinct cells are scored by ``|residual|`` (for a system, the norm over
+        its equations). The state is
         ``[log10 mean, log10 max, log10 std, progress]`` over all probed
         values (the mean is the mean of the cell means); each cell's reward
         is its mean divided by that overall mean. Each transition is stored
@@ -127,7 +128,9 @@ class ResidualBanditSampler:
         cells = torch.randperm(self.n_cells, device=self.device)[: self.probe_cells]
         x, t = self._points_in_cells(cells.repeat_interleave(self.probe_points))
         residual = pde.compute_residual(model, x.requires_grad_(True), t.requires_grad_(True))
-        res_abs = residual.detach().abs().reshape(len(cells), self.probe_points)
+        # One magnitude per point: the norm over the equations of a system.
+        res_abs = residual.detach().reshape(x.shape[0], -1).norm(dim=1)
+        res_abs = res_abs.reshape(len(cells), self.probe_points)
 
         cell_means = res_abs.mean(dim=1)
         overall = cell_means.mean().clamp_min(1e-12)
