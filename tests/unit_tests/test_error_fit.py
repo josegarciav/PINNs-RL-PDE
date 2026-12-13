@@ -163,6 +163,31 @@ def test_an_error_that_moves_with_the_weakest_directions_is_not_trusted(monkeypa
     assert fit.left < 0.1 and fit.moved == pytest.approx(0.5) and not fit.trusted
 
 
+def test_the_rule_is_again_moved_and_jumps():
+    """``trusted`` is the rule that passed its test (experiment D13, case 7); ``left`` is not in it."""
+    pde, model = _trained("heat", 12)
+    fit = error_fit(pde, model, **SMALL)
+    assert fit.trusted and max(fit.again, fit.moved, fit.jumps) < 0.1
+    # a tolerance under ``again`` refuses the same fit, whatever ``left`` is
+    strict = error_fit(pde, model, tolerance=0.5 * fit.again, output_features=False, **SMALL)
+    assert strict.again == pytest.approx(fit.again) and not strict.trusted
+
+
+def test_a_model_with_kinks_is_not_trusted_on_a_second_order_equation():
+    """Its residual by automatic differentiation is not the function's, however small ``left``."""
+    torch.manual_seed(0)
+    pde = from_catalog("heat")
+    kinked = torch.nn.Sequential(
+        torch.nn.Linear(2, 32),
+        torch.nn.ReLU(),
+        torch.nn.Linear(32, 32),
+        torch.nn.ReLU(),
+        torch.nn.Linear(32, 1),
+    ).double()
+    fit = error_fit(pde, kinked, **SMALL)
+    assert fit.jumps > 0.5 and not fit.trusted
+
+
 def test_a_trusted_first_fit_is_kept():
     pde, model = _trained("heat", 12)
     fit = error_fit(pde, model, **SMALL)

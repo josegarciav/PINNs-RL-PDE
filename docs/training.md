@@ -320,6 +320,21 @@ pinnrl-train --pde heat --arch feedforward --conditions built_in
 
 On the catalogue's heat problem (a 2 × 24 network, 40 Levenberg–Marquardt steps) the error is 4.2e-05 against 2.1e-04 with the data in the loss (one seed), and a step is cheaper, since the data's rows are gone. In the D10 prototype the same form gains 9 to 40 times on heat under every optimizer tried.
 
+On problems with periodic sides ([experiment D15](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D15_periodic_inputs); `lm`, a 3 × 32 network, the median of three seeds on the catalog and one seed on the public problems):
+
+| Problem | In the loss | Built in | Built in over in the loss |
+|---|---|---|---|
+| `advection_diffusion` | 5.8e-04 | 7.1e-05 | 0.12 |
+| `convection` | 5.6e-04 | 1.1e-04 | 0.19 |
+| `shallow_water_linear` | 3.2e-02 | 6.1e-04 | 0.019 |
+| `stokes_2d` | 1.3e-02 | 3.0e-01 | 23 |
+| Allen–Cahn (public, 700 steps) | 1.1e-02 | 7.0e-04 | 0.066 |
+| Convection at speed 40 (public, 300 steps) | 8.9e-05 | 1.1e-02 | 118 |
+| Reaction (public, 400 steps) | 2.9e-03 | 6.0e-04 | 0.21 |
+
+- **Built in wins on five and loses badly on two.** The two losses come with the built-in start: with the start built in and the sides in the loss those two problems are at 0.33 and 0.56. Why was not examined.
+- **So on a new problem, compare the two on a short run.** `conditions="loss"` stays the default.
+
 ## Python
 
 `PDETrainer` is the only training loop. The CLI, the dashboard, the notebooks and the benchmarks all use it.
@@ -505,6 +520,7 @@ print(f"true     {pde.validate(trainer.model)['l2_error']:.1e}")   # the heat pr
 3. It takes about 2 s at $n = 64$ and 6 to 9 s at $n = 128$ on one core, both grids included.
 4. For a nonlinear equation the measurement is of first order in the error: exact in the limit of a small error, an order of magnitude when the error is large. `measured.again` says which: on a travelling Burgers front it is about 1.5 times the relative error, and on a Nagumo front that one network had not yet found (true error 0.44, measured 1.0, `spread` 0.06) it is 0.33. `trusted` does not use it (`again=False` skips it; it adds about half of the time). The rule `spread < 0.5 and again < 0.1` was stated and then tested on 144 maps of four nonlinear problems ([D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates)): it removed all 34 false trusts, every one on the Nagumo front, and refused 33 of the 77 maps that were right, most of them on the porous-medium equation, where `again` reads 0.14 to 0.27 with the map within 9 %. So read `again` yourself: every false trust of that test had it at 0.33 or more, and 73 of the 77 good maps under 0.3.
 5. It covers problems in one space dimension and time, of first order in time and up to second order in space, any number of fields, with an initial condition and, per field, Dirichlet values on both sides or periodic sides. Others raise `NotImplementedError`.
+6. Not for a table or a spline. The map takes the residual at its nodes, and the residual of a spline by differentiation is far larger than its error in value. On tables of the exact solution by cubic splines (true error 6e-10 to 2e-07) it read 24 to 41,000 times too high, with `spread` at 0 where the grid shares the table's nodes; on bilinear tables 150 to 14,000 times, with `measured.jumps` at 1.00 ([D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates), the addendum of case 7). `error_fit` was right in size on all eight.
 6. The defect equation solved by finite differences after training is in Krasowski et al., *Building Trust in PINNs: Error Estimation through Finite Difference Methods* (2026, [arXiv:2603.15526](https://arxiv.org/abs/2603.15526)), for linear equations with the data built in. Here the equation is linearized about the network, so nonlinear equations and systems are covered, the data's misfit enters as data, and a second grid checks the result.
 
 **Without a grid** (`error_fit`)
@@ -521,56 +537,68 @@ $$
 - **`left`**: the share of the rows the correction leaves, on rows $r'$, $J'$ it was not fitted to. It is about the share of the error that is missed.
 - **scale**: 1, 2 and 4 are tried and the one with the smallest `left` is kept.
 
-Two additions, for a network with a front and for an equation that hardly determines its error:
+Three additions: for a network with a front, for an equation that hardly determines its error, and for a measurement that is wrong:
 
 $$
-\phi_k = \tanh\big(w_k \cdot s + v_k \cdot u_\theta(s) + b_k\big), \qquad \text{moved} = \frac{\lVert e - e' \rVert}{\lVert e \rVert}
+\phi_k = \tanh\big(w_k \cdot s + v_k \cdot u_\theta(s) + b_k\big), \qquad \text{moved} = \frac{\lVert e - e' \rVert}{\lVert e \rVert}, \qquad \text{again} = \frac{\lVert e_2 \rVert}{\lVert e \rVert}
 $$
 
-- **Features of the output**: when the first fit is not trusted, a second one lets half of the features take the network's output too ($v_k$ drawn as $w_k$), with half as many features again and on twice the points. The error of a front that is out of place by $\delta$ is $\delta\,u_x$: thin in $s$, smooth in $(s, u_\theta)$.
+- **Features of the output**: when the first fit leaves more than 0.1 of the rows (`left`), a second one lets half of the features take the network's output too ($v_k$ drawn as $w_k$), with half as many features again and on twice the points. The error of a front that is out of place by $\delta$ is $\delta\,u_x$: thin in $s$, smooth in $(s, u_\theta)$.
 - **$e'$**: the measured error with the ten times weakest directions of the solve dropped (singular values under $10^{-9}$ of the largest in place of $10^{-10}$).
 - **`moved`**: the share of $e$ that hangs on those directions. Large where a big error costs little residual, as the place of a soliton does.
-- **`trusted`**: `left` and `moved` are both under 0.1.
+- **$e_2$**: the measured error of $u_\theta - e$, the network with its measured error taken off, by the same solve on other points with other features. Were $e$ exact it would be zero.
+- **`again`**: about the share of $e$ that is wrong, whatever the cause: features too coarse, or an error too large for the linearized equation.
+- **`jumps`**: a check of the model, not of the fit. Along straight lines across the domain, the share of a derivative's change that the integral of the next derivative does not account for. Zero for a smooth model; about 1 for a ReLU network in an equation of second order, whose residual by automatic differentiation is not the function's.
+- **`trusted`**: `again`, `moved` and `jumps` are all under 0.1.
 
 ```python
 from pinnrl.analysis import error_fit
 
 fit = error_fit(pde, trainer.model)
-print(f"measured {fit.relative_error:.1e}, left {fit.left:.0e}, trusted {fit.trusted}")   # the same size as the map's
+print(f"measured {fit.relative_error:.1e}, again {fit.again:.0e}, trusted {fit.trusted}")   # the same size as the map's
 ```
 
 1. `fit.error` is the error on `fit.points`; `fit.at(points)` gives it anywhere and `fit.corrected(points)` is the network with it taken off.
-2. Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of `lm`, errors from 4e-06 to 0.3): 21 fits are trusted.
+2. Measured on the 29 catalog problems that have an exact solution (3 × 32, 50 steps of `lm`, three seeds, errors from 4e-06 to 0.3; the fits of [experiment D11](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D11_excitable_media), finding 7): 62 of the 87 fits are trusted, the size within 1.4 % of the true error and the field within 10 %.
 
-    | Fit | Trusted | Worst miss, $\lVert e - e_\text{true} \rVert / \lVert e_\text{true} \rVert$ |
+    - **Trusted on every seed**: 20 problems. One and two space dimensions, steady problems, second order in time, systems of two fields, and three fronts that need the features of the output (`burgers_travelling_wave`, `sine_gordon`, `hjb_linear_quadratic`).
+    - **The fourth-order beam**: trusted on two seeds of three (`moved` 0.24 on the third).
+    - **A network trained by Adam in float32** at an error of 3 % is trusted too.
+3. The other 8 problems are refused on every seed:
+
+    | Why | Problems | `again` | `moved` | Measured over true error |
+    |---|---|---|---|---|
+    | The place of a soliton costs little residual | `kdv_soliton`, `kdv_two_parameter` | 2.2 to 3.0 | 0.16 to 0.39 | 1.8 to 2.5 |
+    | A front the features do not resolve | `porous_medium` | 0.41 | 0.07 to 0.12 | 0.84 to 0.89 |
+    | Three or more space dimensions | `heat_3d`, `poisson_4d`, `heat_5d` | 0.15 to 0.66 | 0 | 0.43 to 0.96 |
+    | A pressure fixed up to a constant | `stokes_2d` | 0.22 to 3.6 | 0.07 to 1.0 | 14 to 46 |
+    | A network still at its start (error 1.0) | `logistic` | 0.50 | 0.03 to 0.12 | 1.0, with the field wrong |
+
+    `left` alone would pass the KdV soliton: it reads 0.04 to 0.08 there.
+4. The first fit takes 2 to 10 s on one core; the second, made only when the first leaves more than 0.1 of the rows, 3 to 6 times as long (`output_features=False` skips it). It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
+5. For a nonlinear equation both `error_fit` and `error_map` are of first order in the error: at an error of order 1 the measurement says that it is large, not how large. `again` is the check for that.
+6. The rule was fixed before its test, on models this package did not train ([experiment D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates), case 7): 205 measurements of networks with six activations, three of them with kinks, fitted to the solutions of seven problems. None is trusted while more than 25 % off, and the worst trusted one is 5 % off.
+
+    | 205 measurements | `left` and `moved` under 0.1 (the rule until 2026-12-11) | `again`, `moved` and `jumps` under 0.1 |
     |---|---|---|
-    | First, features of the point | 18 | 1.4 % |
-    | Second, features of the output too | 3 more: `burgers_travelling_wave`, `sine_gordon`, `hjb_linear_quadratic` | 2 %, 0.1 %, 6.5 % |
+    | Trusted, within 10 % | 149 | 111 |
+    | Trusted, 10 to 25 % off | 14 | 0 |
+    | Trusted, more than 25 % off | 27 | 0 |
+    | Refused, though within 10 % | 3 | 41 |
+    | Refused, more than 10 % off | 12 | 53 |
 
-    The 18 include two and one space dimensions, steady problems, second order in time, the fourth-order beam, systems of two fields, and a network trained by Adam in float32 at an error of 4 %. The two tolerances of 0.1 were set on these 29 problems, so the count is in sample.
-3. The other 8 are not trusted:
-
-    | Why | Problems | `left` | `moved` |
-    |---|---|---|---|
-    | The place of a soliton costs little residual | `kdv_soliton`, `kdv_two_parameter` | 0.075 | 0.34 to 1.7 |
-    | A front the features still do not resolve | `porous_medium` | 0.29 | 0.08 |
-    | Three or more space dimensions | `heat_3d`, `poisson_4d`, `heat_5d` | 0.31 to 0.81 | 0 |
-    | A pressure fixed up to a constant | `stokes_2d` | 0.21 | 1.6 |
-    | A network still at its start (error 1.0) | `logistic` | 0.28 | 0.09 |
-
-    Without `moved` the KdV soliton would pass: its `left` is 0.075 and its measured error is 2.1 times the true one.
-4. The first fit takes 2 to 10 s on one core; the second, made only when the first is not trusted, 3 to 6 times as long (`output_features=False` skips it). It covers every problem the least-squares optimizers accept, with the data in the loss or built in; the equation's own trainable parameters are held fixed.
-5. For a nonlinear equation both `error_fit` and `error_map` are of first order in the error: at an error of order 1 the measurement says that it is large, not how large.
-6. On models this package did not train (experiment D13: fitted to samples of the solution, trained on a wrong coefficient, 4 × 128, two space dimensions), at a true error of 3 % or less: 107 of 107 measurements trusted, the worst 4.2 % off. `trusted` is known to be wrong in three places:
+    On the smooth networks (softplus, SiLU) 68 of 72 are trusted, and the four refused are 11 to 15 % off.
+7. What the rule costs, and what it does not cover:
 
     | Where | What happens |
     |---|---|
-    | A true error of 0.2 to 0.3 on a shock or on sine-Gordon | Trusted and 40 % high. `left` and `moved` check the linear solve, not whether the error is small enough for it (point 5) |
-    | ReLU networks, and a grid solution drawn through its nodes | Trusted and up to 190 times off. Their second derivative is not that of a smooth function. `fit.jumps` (and `measured.jumps`) reads about 1 on such a model and under 0.004 on a smooth one: along straight lines it compares the change of a derivative with the integral of the next |
-    | Some single-precision models | `moved` reads exactly 0: rounding leaves no singular value under the cut, so the check is off |
+    | A model with kinks (ReLU, a bilinear table) in an equation of second order | Refused by `jumps`, also when the size happens to be right: 26 of the 41 |
+    | ELU networks | 9 sizes within 10 % refused: `again` reads 0.11 to 0.41, the field being off by 7 to 26 % |
+    | A pulse at an error under 1e-3 | 6 of the 12 windows of experiment D11 at 150 steps are refused, 5 of them with the size within 4 % |
+    | Some single-precision models | `moved` reads exactly 0: rounding leaves no singular value under the cut, so that check is off |
+    | Not tested | Models from another package or group, operator networks, more than one seed of case 7 |
 
-    It also refuses where it need not, or reads high: a shock thinner than the features at small errors, and some networks with Fourier features.
-7. A second measurement, `fit.again`, was tested as the rule on those models: trusted when `again` and `moved` are under 0.1. It removed every false trust but the two of the ReLU network (9 of 11) and every trusted measurement that was 10 to 25 % off, and refused 19 sizes that were within 10 % (8 before). The rule had been fixed with "no false trust" as its pass mark, so it failed and `trusted` is unchanged. The rule with `jumps` added is under test on models not seen before.
+    `error_map` was tested with the same additions and failed (one false trust), so its `trusted` is still `spread < 0.5`.
 8. The method is of a published kind. Measuring a network's error from its residual: Ainsworth and Dong (2021, *SIAM J. Sci. Comput.* 43), by a second network for the error; Hillebrecht and Unger (2022, [arXiv:2210.03426](https://arxiv.org/abs/2210.03426)), as a certified bound. A second network trained on the error equation is the correction step of multi-stage networks (Wang and Lai, 2024, *J. Comput. Phys.* 504) and of multi-level networks (Aldirany et al., 2024, *Comput. Methods Appl. Mech. Engrg.* 419); a linear solve over random features is the random feature method (Chen et al., 2022, *J. Mach. Learn.* 1). Features of the network's output appear, as local functions, in the correctors of Dang, Wang and Jiang (2024, [arXiv:2408.17225](https://arxiv.org/abs/2408.17225)) and of Weng, Mao and Shen (2025, [arXiv:2502.17203](https://arxiv.org/abs/2502.17203)). `moved` is the quantity of the quasi-optimality rule for choosing a truncation (Bauer and Reiß, [arXiv:0710.1045](https://arxiv.org/abs/0710.1045)). Here they are one solve, used as a measurement, with `left` and `moved` deciding whether to believe it.
 
 ## Choosing settings

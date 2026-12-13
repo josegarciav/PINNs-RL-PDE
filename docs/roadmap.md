@@ -137,10 +137,12 @@ $$
 
 **The same check without a grid**: `pinnrl.analysis.error_fit` solves $\mathcal{L}\,e = r$ by least squares in a basis of random features and reports the share of the rows it leaves.
 
-- **Measured**: trusted on 21 of the 29 catalog problems with an exact solution: 18 within 1.4 % of the true error, and 3 fronts within 6.5 % once the features also take the network's output. The tolerances were set on these problems.
-- **On models the package did not train** (experiment [D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates)): at a true error of 3 % or less, 107 of 107 measurements on smooth models are trusted and within 4.2 %. The flag fails outside that: eight false trusts, at errors of 0.2 to 0.3, on ReLU networks and on grid solutions; and `moved` can read 0 in single precision.
+- **The flag**: `trusted` is `again`, `moved` and `jumps` under 0.1 since 2026-12-11. The rule was written before its test ([D13](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D13_verify_surrogates), case 7): on 205 measurements of models not seen before, six activations and seven problems, none is trusted while more than 25 % off, and the worst trusted one is 5 % off. The rule before it (`left`, `moved`) trusted 27 of them wrongly.
+- **Its cost**: 41 of those sizes were right and are refused (3 before): every model with kinks in an equation of second order, and some ELU networks.
+- **On the catalog**: 62 of 87 fits trusted (29 problems with an exact solution, three seeds), the size within 1.4 % and the field within 10 %.
+- **Two rules that failed their tests the same week**: the second measurement alone (two false trusts on a ReLU network), and the same additions for `error_map` (one false trust; a third of its good maps refused). `error_map.trusted` is unchanged.
 - **What is new and what is not** (literature check of 2026-12-11): the estimator is of a published kind. A flag that says when not to believe it, with its false trusts counted on tens of problems, was not found in print. That flag is the work.
-- **Next**: a check of the linearization (measure again after the correction), `moved` in double precision, then the same count on models from other packages.
+- **Next**: the same count on models from other packages and on more seeds; `moved` in double precision; a rule for `error_map` that passes a test, and its failure on tables and splines; fewer refusals at errors under 1e-3 on a pulse.
 - **Not yet**: a soliton (its place costs little residual; the check `moved` refuses it), three or more space dimensions, a pressure fixed up to a constant; one call that picks the grid or the features.
 
 **Harder equations.** Every method here fails on the same cases: a thin moving front or pulse, and more than three dimensions. Next problems, each with a classical reference solution: the Nagumo front, the FitzHugh–Nagumo pulse, and the Hodgkin–Huxley cable equation (a stiff reaction–diffusion system of four fields with a travelling pulse, whose resting state solves the equation).
@@ -155,7 +157,7 @@ $$
 - **Behind by three to six orders of magnitude on four**: Burgers (2.4e-04 against 1.6e-08), Allen–Cahn (1.1e-02 against 2.2e-06), Helmholtz and the wave equation.
 - **Level on Poisson; ahead on convection and reaction**, where the published numbers are older.
 - **Inside the package**: `filter` fails on three of four problems as packaged, and the solved last layer blows up on Helmholtz.
-- **What the leaders have and the package lacks**: optimizers run for tens of thousands of iterations. Periodic conditions built into the network's inputs were the other gap, and are in the package since (`conditions="built_in"`; experiment D15 measures them).
+- **What the leaders have and the package lacks**: optimizers run for tens of thousands of iterations. Periodic conditions built into the network's inputs were the other gap, and are in the package since (`conditions="built_in"`). Measured in experiment D15: Allen–Cahn goes from 1.1e-02 to 7.0e-04 (one seed), 320 times behind the published best where it was 4,800; five of seven periodic problems gain 5 to 53 times, and two lose badly (`stokes_2d`, convection at speed 40), which is open.
 - **Not yet**: the published budgets on a quiet machine, three seeds, times; Korteweg–de Vries and Kuramoto–Sivashinsky.
 
 Order of work: R1 as a prototype in plain PyTorch first (to measure what it buys), then in the engine; R2 and R3 on top; R5 throughout; R4 and R6 last, because R4 needs R1 and R6 needs R2. The review is in the repository's `reports/` folder when it is kept there.

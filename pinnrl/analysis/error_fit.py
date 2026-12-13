@@ -30,11 +30,10 @@ place of a soliton does. The solve is repeated without its ten times weakest dir
 
     moved = |e - e'| / |e|
 
-A measured error that moves with them hangs on rows that hardly determine it. The fit is
-trusted when ``left`` and ``moved`` are both under the tolerance.
+A measured error that moves with them hangs on rows that hardly determine it.
 
-A third number is reported and is not yet part of ``trusted``. The network with its measured
-error taken off is measured again, on other points with other features:
+The third check measures again. The network with its measured error taken off is measured
+the same way, on other points with other features:
 
     again = |e_2| / |e|
 
@@ -45,8 +44,22 @@ error taken off is measured again, on other points with other features:
 - It cannot see what no row determines (a pressure fixed up to a constant): the second
   round is as blind to it as the first. ``moved`` is the check for that.
 
-When that fit is not trusted, a second one lets half of the features take the network's
-output as well as the point,
+The fourth is of the model, not of the fit. Both measurements start from the residual that
+automatic differentiation gives, which is not the function's when the model has kinks:
+
+    jumps = the share of a derivative's change along straight lines
+            that the integral of the next derivative does not account for
+
+- Zero for a smooth model; about 1 for a ReLU network in an equation of second order.
+
+The fit is trusted when ``again``, ``moved`` and ``jumps`` are all under the tolerance. That
+rule was fixed before its test (experiment D13, case 7): on 205 measurements of models not
+seen before, none was trusted while more than 25 % off, and the worst trusted one was off by
+5 %. ``left`` is reported and chooses the scale and the features; the rule it was part of
+(``left`` and ``moved``) trusted 27 of those measurements wrongly.
+
+When the first fit leaves more than the tolerance (``left``), a second one lets half of the
+features take the network's output as well as the point,
 
     phi_k = tanh(w_k . s + v_k . u_theta(s) + b_k)
 
@@ -190,7 +203,7 @@ class ErrorFit:
             derivative does not account for, for the highest derivatives the loss uses.
             Zero for a smooth model; about 1 for a ReLU network in an equation of second
             order, whose residual by automatic differentiation is not the function's.
-        trusted: ``left`` and ``moved`` are below the tolerance.
+        trusted: ``again``, ``moved`` and ``jumps`` are below the tolerance.
         scale: The scale of the features that was kept.
         output_features: The fit that was kept is the second one, whose features also take
             the network's output.
@@ -274,11 +287,13 @@ def error_fit(
     a basis of random features, with the network's residual as the source and its misfit
     on the conditions as the data (see the module's text). ``left`` is the share of the
     rows the correction leaves on fresh points, ``moved`` the share of the measured error
-    that depends on the weakest directions of the solve; the fit is ``trusted`` when both
-    are below ``tolerance``.
-    A fit that is not trusted is made again with features that also take the network's
-    output (half as many again, on twice the points), which resolves an error that follows
-    a front. It takes 3 to 6 times as long as the first.
+    that depends on the weakest directions of the solve, ``again`` the size of a second
+    measurement of the corrected network over the first, and ``jumps`` the share of the
+    model's derivatives that automatic differentiation misses. The fit is ``trusted`` when
+    ``again``, ``moved`` and ``jumps`` are below ``tolerance``.
+    A fit whose ``left`` is above it is made again with features that also take the
+    network's output (half as many again, on twice the points), which resolves an error
+    that follows a front. It takes 3 to 6 times as long as the first.
 
     Covers every problem whose loss the least-squares optimizers accept: any number of
     space dimensions and fields, any order, steady or in time, data in the loss or built
@@ -292,9 +307,11 @@ def error_fit(
         scales: Scales of the features to try; the one with the smallest ``left`` is kept.
             Larger scales resolve finer errors and need more features.
         n_points: Collocation points of the fit, and of the check.
-        tolerance: The largest ``left`` and ``moved`` of a trusted fit.
+        tolerance: The largest ``again``, ``moved`` and ``jumps`` of a trusted fit, and the
+            ``left`` above which the second fit is made.
         seed: Of the features.
-        output_features: Make the second fit when the first is not trusted. ``False`` skips it.
+        output_features: Make the second fit when the first leaves more than ``tolerance``.
+            ``False`` skips it.
 
     Raises:
         ValueError: For no features, no scales or a scale that is not positive.
@@ -381,7 +398,7 @@ def error_fit(
         moved=moved,
         again=again,
         jumps=jumps,
-        trusted=left < tolerance and moved < tolerance,
+        trusted=again < tolerance and moved < tolerance and jumps < tolerance,
         scale=scale,
         points=sample.detach().cpu(),
         error=error.detach().cpu(),

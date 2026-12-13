@@ -152,8 +152,8 @@ $$
     3. **It is the only one of the 33 that does.** With `left` under 0.1, six other checks leave no false trust on seeds 1 and 2, and each refuses 50 to 117 of the 121 good fits there.
     4. **No check separates the two kinds.** For every check, on one sample or on both, some good fit scores above some bad one. `again` is 0.75 on a good fit (a KdV soliton at 15 steps) and 0.13 on a bad one. A threshold trades false trusts for refusals and leaves no margin.
     5. **On the pulses the rule refuses the best fits.** Of the 37 good fits on the front and the two pulses it refuses 12, every one at a true error under 1e-3, with `left` or `moved` between 0.10 and 0.66. Why the two rise as the error falls was not examined.
-    6. **Step 3 of the plan fails its kill rule.** The rule asked for `trusted` on three quarters of the windows. At 150 steps, the setting the march uses, the fit is trusted on 4 of the 12 measured (windows 0 and 1, both pulses, three seeds), though its size is within 4 % of the true error on 11 of them. A window's length is not set from its measured error.
-    7. **In sample.** `again` was chosen among 33 on these fits, and its threshold on seed 0 of them. The test on other models is experiment D13, with the rule written first: `again` and `moved` under 0.1 left two false trusts there, both on a ReLU network, so `trusted` was not changed. A check for that case, `jumps`, is under test in D13.
+    6. **Step 3 of the plan fails its kill rule.** The rule asked for `trusted` on three quarters of the windows. At 150 steps, the setting the march uses, the fit is trusted on 4 of the 12 measured (windows 0 and 1, both pulses, three seeds), though its size is within 4 % of the true error on 11 of them. With the flag of 2026-12-11 (item 7) it is 6 of 12, still under the 9 asked. A window's length is not set from its measured error.
+    7. **In sample here, then tested elsewhere.** `again` was chosen among 33 on these fits, and its threshold on seed 0 of them. The tests on other models are in experiment D13, each with its rule written first. `again` and `moved` under 0.1 left two false trusts, both on a ReLU network. With a check of the model's derivatives added (`jumps`) the rule passed on 205 measurements of models not seen before, and it became `ErrorFit.trusted` on 2026-12-11. On the 221 fits here that rule trusts 157, none wrongly, and refuses 24 good fits (`jumps` was not measured on them; they are `tanh` networks).
 
 ## What is new, and how sure
 
@@ -164,7 +164,7 @@ $$
 | `moved`: a check for errors the residual hardly determines | Finding 5, KdV on four fits | The quantity is classical; its use as an acceptance test not found | Experiment D13: it can be off without notice in single precision, and no check sees an error too large for first order |
 
 - **No new method here.** The estimator is a published kind. What was not found in print is a flag that says when not to believe it, tested on tens of problems with its false trusts counted.
-- **That flag is not reliable yet**: 7 false trusts in 221 fits as packaged (finding 7), and a second measurement that removes them here fails on ReLU networks elsewhere (experiment D13).
+- **That flag was changed on 2026-12-11** to the rule that passed its test in experiment D13: `again`, `moved` and `jumps` under 0.1. The rule before it had 7 false trusts in the 221 fits of finding 7; this one has none there. It still refuses a third of the good fits on the pulses.
 
 ## Files
 

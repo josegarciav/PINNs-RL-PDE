@@ -31,7 +31,7 @@ $$
 ## What is not comparable
 
 1. **The budget.** 300 to 800 steps here against 20,000 to 300,000 iterations there. Experiment D10 reached 1e-9 to 1e-10 on the heat equation in 180 s, so a longer run would close part of the gap. How much is not measured.
-2. **The network's inputs.** The best Allen–Cahn and Helmholtz results give the network $\cos$ and $\sin$ of the coordinates, so the periodic condition holds exactly. The package has no such option: its built-in conditions cover the initial line and Dirichlet sides.
+2. **The network's inputs.** The best Allen–Cahn and Helmholtz results give the network $\cos$ and $\sin$ of the coordinates, so the periodic condition holds exactly. The package had no such option when this table was made. It has one since (`conditions="built_in"`), and experiment D15 measured it at these settings: Allen–Cahn 7.0e-04 where the table has 1.1e-02 (one seed), 320 times behind the best.
 3. **One seed.** Every number in the package's column is one run.
 4. **Hardware and precision.** A GPU there, one core of a shared laptop here; double precision on both sides for the best numbers.
 

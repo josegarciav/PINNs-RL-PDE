@@ -92,6 +92,20 @@ def _beta3(s: torch.Tensor) -> torch.Tensor:
     return ((2.0 - a).clamp_min(0.0) ** 3 - 4.0 * (1.0 - a).clamp_min(0.0) ** 3) / 6.0
 
 
+def _beta3_nodes(s: torch.Tensor) -> torch.Tensor:
+    """The same spline, with derivatives by automatic differentiation that are right at the nodes.
+
+    ``_beta3`` goes through ``abs``, whose derivative at 0 is taken as 0: at a node the second
+    derivative of the basis function centred there comes out as 0 where it is -2, so the
+    table's ``u_xx`` is off by ``2 u / h^2`` on the node lines and right everywhere else.
+    Found on 2026-12-13; ``_beta3`` is kept as it was for the results made with it.
+    """
+    a = s.abs()
+    inner = 2.0 / 3.0 - s * s + 0.5 * s * s * a
+    outer = (2.0 - a).clamp_min(0.0) ** 3 / 6.0
+    return torch.where(a < 1.0, inner, outer)
+
+
 def _beta1(s: torch.Tensor) -> torch.Tensor:
     """The hat function: C0, support [-1, 1]."""
     return (1.0 - s.abs()).clamp_min(0.0)
@@ -123,8 +137,9 @@ class GridModel(torch.nn.Module):
     coefficients are a parameter only so that ``error_fit`` can read a dtype from the model.
     """
 
-    def __init__(self, values: np.ndarray, bounds, kind: str = "cubic"):
+    def __init__(self, values: np.ndarray, bounds, kind: str = "cubic", nodes_exact: bool = False):
         super().__init__()
+        self.nodes_exact = nodes_exact  # the cubic basis with derivatives right at the nodes
         nx, nt = values.shape[0] - 1, values.shape[1] - 1
         (x0, x1), (t0, t1) = bounds
         self.kind = kind
@@ -144,7 +159,7 @@ class GridModel(torch.nn.Module):
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
         s = (z - self.origin) / self.step
-        basis = _beta3 if self.kind == "cubic" else _beta1
+        basis = (_beta3_nodes if self.nodes_exact else _beta3) if self.kind == "cubic" else _beta1
         bx = basis(s[:, :1] - self.index_x)
         bt = basis(s[:, 1:2] - self.index_t)
         return ((bx @ self.coefficients) * bt).sum(1, keepdim=True)

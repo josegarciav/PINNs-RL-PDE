@@ -153,16 +153,66 @@ What follows:
 3. **Verdict: `trusted` stays `spread < 0.5`, and `again` stays a number that is reported.**
 4. **What a reader can use**: every false trust has `again` at 0.33 or more, and 73 of the 77 good maps have it under 0.3. A threshold of 0.3 would have met all three conditions on these maps (no false trust, 4 good maps refused). It was read off them, so it is a candidate for a new test on other problems, and a reason to look at `again` above about 0.3. It is not a result.
 
+## Case 7: the rule with a check of the model's derivatives, on models not seen before
+
+The rule of the second measurement failed on a ReLU network. Its second derivative by automatic differentiation is zero wherever it exists, so the residual that both measurements start from is not the function's.
+
+- **`jumps`** (`ErrorFit.jumps`, `ErrorMap.jumps`): along straight lines across the domain, the share of a derivative's change that the integral of the next derivative does not account for, for the highest derivatives the loss uses. Zero for a smooth model, about 1 for a ReLU network in an equation of second order.
+- **The rule tested for `error_fit`**: trusted when `again`, `moved` and `jumps` are all under 0.1. `left` is not in it.
+- **The rule tested for `error_map`**: trusted when `spread` is under 0.5 and `again` and `jumps` are under 0.1.
+- **Pass**: no measurement is trusted while more than 25 % off, at any error size, every model included. Written in `smooth.py` and committed before any of its models was trained.
+- **The networks**: 42 of them, 3 × 64, fitted by Adam in float32 to samples of the exact solution. Six activations: ReLU, leaky ReLU and hard tanh (kinks), ELU (once differentiable), softplus and SiLU (smooth). Seven problems: heat, the Burgers front, the cubic problem, and four not used before (linear reaction–diffusion, advection–diffusion with periodic sides, convection, Klein–Gordon). Each is kept the first time its true error falls under 0.3, 0.1, 0.03 and so on.
+- **The tables**: eight, see the mistake below.
+- **The counts**: 205 measurements by `error_fit`, 176 by `error_map`.
+
+| 205 measurements by `error_fit` | `left`, `moved` (the rule until now) | `again`, `moved` | `again`, `moved`, `jumps` (tested) |
+|---|---|---|---|
+| ok | 149 | 137 | 111 |
+| Trusted and 10 to 25 % off | 14 | 0 | 0 |
+| False trust | 27 | 18 | 0 |
+| False refusal | 3 | 15 | 41 |
+| Refused, and off | 12 | 35 | 53 |
+
+1. **The rule passes for `error_fit`.** Nothing is trusted while more than 25 % off. The worst trusted measurement is 5 % off in size and 8 % in the field, at true errors from 1e-03 to 1. On the four problems not used before: 69 of 115 trusted, none wrongly.
+2. **The 27 false trusts of the rule until now** are 26 on ReLU and leaky-ReLU networks and one on ELU, at 1.3 to 229 times the true error. `jumps` refuses 25 of them and `again` the other two.
+3. **The cost is 41 sizes that were right and are refused**, where 3 were. 32 are on networks with kinks, 26 of them by `jumps` alone: such a model is refused whatever its fit says. 9 are on ELU networks, where `again` reads 0.11 to 0.41 and the field is off by 7 to 26 %.
+4. **On the smooth networks nothing is lost**: 68 of 72 trusted, and the four refused are 11 to 15 % off.
+5. **A network with kinks is trusted where `jumps` reads low**: 11 measurements, all within 10 %. Six are on the convection equation, which is of first order. Five are hard-tanh networks; why `jumps` reads 0 on them was not examined.
+6. **Verdict: this rule is now `ErrorFit.trusted`** (`pinnrl/analysis/error_fit.py`). `left` is still reported, still chooses the scale of the features and still decides whether the second fit is made.
+7. **For `error_map` the rule fails.** One map is trusted at 1.49 times the true error: a table by cubic splines, with `spread` 0.001 and `again` and `jumps` at 0 (the second mistake below is in that table). The rule as it is has 38 false trusts on these models, and `jumps` refuses 36 of them, all on models with kinks. With the failure of `map_again.py` above, `ErrorMap.trusted` stays `spread < 0.5`. Read `measured.jumps` before using the map of a model with kinks.
+
+**Two mistakes in the tables, found after the verdict.**
+
+1. `smooth.py` filled the eight tables time first where the table model reads them $x$ first. They are the exact solution with $x$ and $t$ exchanged, 67 to 77 % from it, and not tables at an interpolation error.
+2. The cubic spline of `problems.py` goes through `abs`, whose derivative at 0 is taken as 0. Its second derivative by automatic differentiation is wrong on its node lines, by $2u/h^2$, and right everywhere else. The grids of `error_map` (64 and 32 cells) lie on the nodes of every table here. `error_fit` takes its points at random and never meets them.
+
+They are still models with a known error and stay in the counts as they were run. The one false trust of the map's rule is on a cubic table: a model with a defect that neither `jumps` nor `spread` can see, so it says little about the map on a sound model. The verdict for `error_map` does not hang on it, because `map_again.py` failed on its own.
+
+The eight tables as they were meant, with a spline whose derivatives are right at its nodes (`smooth.py addendum` for `error_fit`, `error_map` called at $n = 64$; made after the verdict and no part of the test):
+
+| Table | True error | `error_fit`: size, verdict of the tested rule | `error_map`: reading, `spread`, `trusted` as packaged |
+|---|---|---|---|
+| Bilinear, 32 cells (two problems) | 8e-04, 9e-04 | within 0.1 %, refused by `jumps` (1.00) | 0.12 and 0.34; 0.95 and 0.37; refused and **trusted** |
+| Bilinear, 128 cells (two) | 5e-05 | within 1 %, refused by `jumps` | 0.38 and 0.73; 1.2 and 1.7; refused |
+| Cubic spline, 32 cells (two) | 1.7e-07 | within 0.1 %, trusted | 4e-06 and 1e-04; 2.8 and 3.0; refused |
+| Cubic spline, 128 cells (two) | 6e-10 | within 8 %, refused by `moved` (1.05) | 1e-06 and 2.5e-05; 0.00; **trusted** |
+
+- **`error_fit` is right in size on all eight** and trusts nothing wrongly.
+- **`error_map` reads a spline table 24 to 41,000 times too high.** It takes the residual at its nodes, and the residual of a spline by differentiation is far larger than its error in value and changes sign within a cell. The half grid sees the same nodes, so `spread` reads 0 on the 128-cell tables. On a grid that does not share them (60 cells) one of the two is refused (`spread` 0.99) and the other is still trusted (0.43).
+- **On bilinear tables** the map reads 150 to 14,000 times too high and `jumps` reads 1.00. One of the four is trusted as packaged.
+- **A `ZeroDivisionError`** in the first run of the addendum was the script's own: a bilinear table is exact at the map's nodes, and the script divided by that true error.
+
 ## What this changes
 
-1. **The flag needs a test of the linearization.** A candidate is measured in the trust study of experiment D11: apply the correction, measure again, and compare the two sizes. Tested on these models [above](#the-second-measurement-tested-on-these-models): it removes every false trust but those of the ReLU network.
+1. **Done for `error_fit`**: `trusted` is `again`, `moved` and `jumps` under 0.1, the rule that passed case 7. The second measurement is the test of the linearization, and `jumps` the test of the model. The second measurement alone was tested [above](#the-second-measurement-tested-on-these-models) and left the false trusts of the ReLU network.
 2. **A size guard is the cheap part of that.** Refusing every measured error above 10 % removes the shock, sine-Gordon and ReLU false trusts. It does not remove the two on the grid solution, where the measured error is 3 to 5 %.
 3. **`moved` should be computed in double precision** or say when it could not be computed.
 4. **The documentation's claim needs its limits stated:** smooth models, a true error of a few per cent or less, no shock thinner than the features.
+5. **Open for `error_map`**: a rule that passes a test; and a spline or a table, whose residual at the map's nodes is not the measure of its error.
 
 ## What was not done
 
-- Seeds 1 and 2 of cases 5 and 6, and seed 2 of cases 1 to 4.
+- Seeds 1 and 2 of cases 5 and 6, and seed 2 of cases 1 to 4. Case 7 is one seed.
 - Models from another package or another group. Every model here was trained by scripts in this folder.
 - Operator networks, and more than two space dimensions.
 - The causes marked "not examined" or "not tested" above. `vary.py` and `second_order.py` were written for them and not run.
@@ -178,5 +228,6 @@ What follows:
 | `again.py all PART OF`, `again.py grid` | The second measurement on every kept state; states the rule it tests |
 | `again_table.py [--rows] [--float64]` | The counts of that test, by the ratio and by the field |
 | `map_again.py` | The same question for `error_map`: its rule, its networks and its table |
+| `smooth.py run PART OF`, `smooth.py table [--rows]`, `smooth.py addendum` | Case 7: its rule, its models, the counts, and the eight tables as they were meant |
 | `probe.py spectrum STATES STEP` | The singular values between the two cuts, single and double precision |
 | `vary.py`, `second_order.py` | Variations of the fit on a kept state, and the size of the dropped second-order terms (not run) |

@@ -3,6 +3,7 @@
 usage:
     python smooth.py run PART OF     train and measure the models of one part (PART of OF)
     python smooth.py table [--rows]  the counts and the rule's verdict
+    python smooth.py addendum        the eight tables built as they were meant, after the verdict
 
 The rule of ``again.py`` failed on a ReLU network: its second derivative is zero wherever it
 exists, so the residual that both measurements start from is not the function's. The package
@@ -31,6 +32,19 @@ The models, none of them measured before
 - Tables of the exact solution on 32 and 128 cells, drawn through their nodes by a bilinear
   and by a cubic spline, for the cubic problem and for linear reaction-diffusion.
 - Each as handed over; ``error_map`` where it covers the problem.
+
+A mistake in the tables, found after the verdict (2026-12-11): ``table_model`` filled the
+table time first where ``GridModel`` reads it x first, so the eight tables of the test are
+the exact solution with x and t exchanged, 67 to 77 % from it. They are still models with a
+known error and stay in the test's counts as they were run. ``addendum`` measures the eight
+tables as they were meant, into ``results/smooth_fixed``; it is no part of the test.
+
+A second mistake, in the table model itself (2026-12-13): the cubic spline of ``problems.py``
+has a second derivative by automatic differentiation that is wrong on its node lines
+(``abs`` at 0), and the grids of ``error_map`` (64 and 128 cells) lie on the nodes of every
+table here. ``error_fit`` takes its points at random and never meets them. The one false
+trust of the rule for ``error_map`` is on such a table. ``addendum`` uses the spline with
+the derivatives right at the nodes.
 """
 
 from __future__ import annotations
@@ -109,14 +123,17 @@ def network(activation: str, name: str) -> list[dict]:
     return rows
 
 
-def table_model(name: str, n: int, kind: str) -> list[dict]:
+def table_model(name: str, n: int, kind: str, as_meant: bool = False) -> list[dict]:
     pde = PROBLEMS[name]()
     truth, bounds = exact_of(pde), bounds_of(pde)
     x = torch.linspace(*bounds[0], n + 1, dtype=torch.float64)
     t = torch.linspace(*bounds[1], n + 1, dtype=torch.float64)
     nodes = torch.stack([x.repeat(n + 1), t.repeat_interleave(n + 1)], dim=1)
-    values = truth(nodes).reshape(n + 1, n + 1).numpy()  # time first
-    model = GridModel(values, bounds, kind)
+    values = truth(nodes).reshape(n + 1, n + 1).numpy()  # time first: the mistake of the test
+    if as_meant:
+        values = values.T.copy()  # x first, as GridModel reads it
+    # as meant, the spline's derivatives are also right on its node lines (problems._beta3_nodes)
+    model = GridModel(values, bounds, kind, nodes_exact=as_meant)
     record = measure(PROBLEMS[name](), model, truth, with_map=True)
     record.update(label=f"table {name} n={n} {kind}", kind="kinks" if kind == "linear" else "table, cubic", problem=name, step=n)  # fmt: skip
     say(record)
@@ -149,6 +166,31 @@ def run(part: int, of: int) -> None:
         start = time.time()
         rows = network(*unit) if what == "network" else table_model(*unit)
         target.write_text(json.dumps(dict(rows=rows, seconds=time.time() - start), indent=1))
+
+
+def addendum() -> None:
+    """The eight tables with x first. Made after the verdict; not counted in ``table``."""
+    out = OUT.parent / "smooth_fixed"
+    out.mkdir(parents=True, exist_ok=True)
+    for name, n, kind in TABLES:
+        target = out / f"table_{name}_{n}_{kind}.json"
+        if not target.exists():
+            target.write_text(json.dumps(dict(rows=table_model(name, n, kind, as_meant=True)), indent=1))  # fmt: skip
+    fit_rule, map_rule = FIT_RULES["NEW: again, moved, jumps"], MAP_RULES["NEW: spread, again, jumps"]  # fmt: skip
+    for path in sorted(out.glob("*.json")):
+        for row in json.loads(path.read_text())["rows"]:
+            grid = row.get("map") or {}
+            on_map = (
+                f"| map ratio {grid['ratio']:.3f} spread {grid['spread']:.3f} again {grid['again']:.3f} "
+                f"jumps {grid['jumps']:.3f} {verdict(map_rule(grid), grid['ratio'])}"
+                if "ratio" in grid
+                else "| no map"
+            )
+            print(
+                f"{row['label']:38s} true {row['true']:.1e} ratio {row['ratio']:.3f} field {row['field']:.3f} "
+                f"left {row['left']:.3f} moved {row['moved']:.3f} again {row['again']:.3f} "
+                f"jumps {row['jumps']:.3f} {verdict(fit_rule(row), row['ratio'])} {on_map}"
+            )
 
 
 def verdict(trusted: bool, ratio: float) -> str:
@@ -224,6 +266,8 @@ def main() -> None:
         run(int(sys.argv[2]), int(sys.argv[3]))
     elif sys.argv[1:2] == ["table"]:
         table("--rows" in sys.argv)
+    elif sys.argv[1:2] == ["addendum"]:
+        addendum()
     else:
         raise SystemExit(__doc__)
 

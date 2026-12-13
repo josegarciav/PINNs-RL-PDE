@@ -50,6 +50,8 @@ The rule is in `run.py`, committed before the runs.
 1. **Condition 3 fails: the raw estimate is already calibrated.** With `lm` its interval holds the truth on 26 or 27 data sets of 30 on both problems at both noises, with a root mean square of $z$ of 0.93 to 1.05. There is nothing to correct.
 2. **Condition 1 fails on Burgers, on the trust flag.** At the low noise the error fit is trusted on 15 of the 30 data sets, so the corrected interval counts on 13 where 24 were asked. The refused fits are no worse than the trusted ones: the measured error over the true one is 0.79 to 1.04 on the 15 refused and 0.52 to 1.04 on the 15 trusted, at true errors of 2e-05 to 6e-05 (the true error is taken against the solution at the true parameter, the measured one at the estimate). The flag refuses on `left` (0.10 to 0.28), as it does at small errors in experiment D11, finding 7.
 3. **Condition 2 holds**: 0.88 to 0.99.
+
+    The flag changed after this verdict (2026-12-11: `again`, `moved` and `jumps` under 0.1, experiment D13). By that flag all 120 fits here are trusted, and the corrected interval holds the truth on 27 and 28 data sets of 30 at the low noise, so condition 1 would hold. Condition 3 fails either way, and the verdict stands.
 4. **On the linear problem the step does what it was built for.** It takes the estimate from 0.17 $s$ of the reference (0.5 at worst) to 0.001 $s$. That is a fifth of a standard deviation, which no interval notices.
 5. **The premise was wrong.** The docstring of `run.py` says the raw estimate's distance from the reference does not fall with the noise. In units of $s$ it is the same at both noises (0.17 and 0.16), and $s$ is proportional to the noise, so the distance falls with it.
 
