@@ -45,6 +45,7 @@ No default. `conditions="loss"` stays, and the table goes into the docs next to 
 1. **The default stays `conditions="loss"`**, as decided beforehand.
 2. **The docs carry the table** and say where `built_in` loses.
 3. **Open**: why the built-in start fails on `stokes_2d` and on fast convection. Until that is known, `built_in` on a new problem should be compared with `loss` on a short run.
+4. **Speed alone is not the cause** (a look after the result, one seed, no part of the experiment). A sine convected at speeds 1, 5, 10 and 20 on $(0, 2\pi)$, the packaged `lm` trainer, 50 steps, inputs not scaled: `built_in` is ahead of `loss` at every speed (7.5e-06 against 1.6e-03 at speed 1, 0.10 against 0.82 at speed 20), and at speed 40 neither trains in 50 steps. The public problem differs in two things, scaled inputs and 300 steps, and neither was varied.
 
 ## Limits
 
