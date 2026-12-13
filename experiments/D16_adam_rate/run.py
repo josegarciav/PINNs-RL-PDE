@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 import time
 import warnings
@@ -55,7 +56,9 @@ from pinnrl.config import ARCHITECTURES
 from pinnrl.pdes.catalog import from_catalog
 
 warnings.simplefilter("ignore")
-torch.set_num_threads(1)
+torch.set_num_threads(
+    int(os.environ.get("D16_THREADS", "1"))
+)  # more for the 3.7 million weights of resnet
 
 ROWS = Path(__file__).parent / "results" / "rows"
 KEYS = ["burgers_travelling_wave", "wave", "advection_diffusion"]
