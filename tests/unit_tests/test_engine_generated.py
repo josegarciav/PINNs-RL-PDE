@@ -29,24 +29,16 @@ _MORE = int(os.environ.get("PINNRL_GENERATED", "0"))
 GENERAL = range(_MORE or 60)  # no compilation: a tenth of a second each
 
 #: Largest relative distance from autograd. Float32 rounding gives 4.4e-05 at most on the
-#: first 400 seeds with the general kernel (310 of them reach it) and 9e-06 on the first 150
-#: with the step (73 reach it); a defect gives a distance of order one.
+#: first 400 seeds with the general kernel (310 of them reach it) and 9e-06 on the first 300
+#: with the step (219 reach it); a defect gives a distance of order one.
 TOLERANCE = 3e-4
 MEASURES = ("residual", "residual_loss", "loss", "gradient", "residual_gradient")
 
-#: Functions whose derivative SymPy does not print as C, so the step is not compiled.
-NO_C_FORM = ("abs", "heaviside", "relu", "sigmoid", "sign")
-
 
 def _step_expected(case) -> bool:
-    """Where the step compiled per equation applies: an equation in time, no function of a
-    field to identify, and every function with a C form."""
-    text = " ".join(case.problem["equations"])
-    return (
-        "t" in case.problem["domain"]
-        and "g" not in case.problem.get("unknown_functions", {})
-        and not any(f"{name}(" in text for name in NO_C_FORM)
-    )
+    """Where the step compiled per equation applies: an equation in time, with no function
+    of a field to identify."""
+    return "t" in case.problem["domain"] and "g" not in case.problem.get("unknown_functions", {})
 
 
 def _first(n, wanted):

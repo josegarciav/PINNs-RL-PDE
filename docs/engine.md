@@ -112,9 +112,9 @@ The generated file includes `jets.cpp` and `step.h` and defines five functions:
 How `residual_code` gets the adjoints:
 
 1. It takes the SymPy expressions `CustomPDE` parsed.
-2. It differentiates each residual with respect to every symbol (`sympy.diff`).
+2. It differentiates each residual with respect to every symbol (`sympy.diff`), all of them real numbers. `relu(x)` is read as `max(x, 0)` and `sigmoid(x)` as $1/(1 + e^{-x})$. The derivative of a step (`sign`, `heaviside`) is a delta at one point, which is dropped, as autograd drops it.
 3. It shares subexpressions (`sympy.cse`) and prints single-precision C.
-4. If a function has no C form, it returns `None` and the general kernel carries on.
+4. If a function has no C form, it returns `None` and the general kernel carries on. Every function of the [equation text](custom_equations.md) has one.
 
 `step.h`'s `blocked_residual` runs the batch in blocks of points: forward, residual, reverse, with the gradients summed over the blocks.
 
@@ -181,7 +181,7 @@ It has no exponential and no branch, so the compiler vectorises it. A step evalu
 | A residual given as a Python function | autograd |
 | An unknown function of a field, or a derivative of an unknown function | autograd |
 | A loss other than the squared one; a steady problem | general kernel |
-| A function in the equation with no C form | general kernel |
+| A function in the equation with no C form (none of the listed ones) | general kernel |
 | A parameter made differentiable outside `trainable_parameters` | general kernel |
 | `derivatives="autograd"` | autograd, by request |
 

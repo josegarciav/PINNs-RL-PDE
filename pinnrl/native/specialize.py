@@ -300,6 +300,19 @@ class _Printer(C99CodePrinter):
         return super()._print_Pow(expr)
 
 
+def _with_c_forms(expr: sympy.Expr) -> sympy.Expr:
+    """``relu`` and ``sigmoid`` by functions SymPy differentiates and prints as C."""
+    from pinnrl.pdes.symbolic import _SYMPY_FUNCTIONS
+
+    expr = expr.replace(_SYMPY_FUNCTIONS["relu"], lambda a: sympy.Max(a, 0))
+    return expr.replace(_SYMPY_FUNCTIONS["sigmoid"], lambda a: 1 / (1 + sympy.exp(-a)))
+
+
+def _without_deltas(expr: sympy.Expr) -> sympy.Expr:
+    """The derivative of a step is a delta at one point, which autograd also drops."""
+    return expr.replace(sympy.DiracDelta, lambda *args: sympy.Integer(0))
+
+
 @dataclass(frozen=True)
 class ResidualSpec:
     """What the generated code depends on: the equations and the layout of their inputs."""
@@ -337,11 +350,16 @@ def residual_code(
     """
     printer = _Printer()
     pi = sympy.Float(math.pi)
-    rename = {sympy.Symbol(name): sympy.Symbol(f"s_{name}") for name in streams}
-    rename.update({sympy.Symbol(name): sympy.Symbol(f"c_{name}") for name in coordinates})
-    rename.update({sympy.Symbol(name): sympy.Symbol(f"p_{name}") for name in parameters})
-    rename.update({sympy.Symbol(name): sympy.Symbol(f"x_{name}") for name in externals})
-    exprs = [e.xreplace({sympy.pi: pi}).xreplace(rename) for e in expressions]
+
+    def number(name: str) -> sympy.Symbol:
+        # Real: the derivative of ``Abs`` is then ``sign``, which has a C form.
+        return sympy.Symbol(name, real=True)
+
+    rename = {sympy.Symbol(name): number(f"s_{name}") for name in streams}
+    rename.update({sympy.Symbol(name): number(f"c_{name}") for name in coordinates})
+    rename.update({sympy.Symbol(name): number(f"p_{name}") for name in parameters})
+    rename.update({sympy.Symbol(name): number(f"x_{name}") for name in externals})
+    exprs = [_with_c_forms(e.xreplace({sympy.pi: pi}).xreplace(rename)) for e in expressions]
     known = set(rename.values())
     if any(e.free_symbols - known for e in exprs):
         return None
@@ -353,7 +371,7 @@ def residual_code(
         + [f"p_{name}" for name in trainable]
     )
     n_eq, k = len(exprs), n_outputs
-    partials = [sympy.diff(e, sympy.Symbol(name)) for e in exprs for name in wrt]
+    partials = [_without_deltas(sympy.diff(e, number(name))) for e in exprs for name in wrt]
     try:
         temporaries, reduced = sympy.cse(
             list(exprs) + partials, symbols=sympy.numbered_symbols("w")

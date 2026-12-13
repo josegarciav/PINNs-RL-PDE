@@ -51,6 +51,13 @@ PROBLEMS = {
         boundary_conditions=ZERO,
     ),
     "ode": lambda: CustomPDE("u_t + 2*u - cos(t)", domain={"t": (0.0, 2.0)}, initial_condition="1"),
+    # steps and kinks: the delta in their derivative is dropped, as autograd drops it
+    "kinks": lambda: CustomPDE(
+        "u_t - 0.1*u_xx - heaviside(u)*u + abs(u_x) - sign(u)*u_x - relu(u) + sigmoid(2*u)",
+        domain=DOMAIN,
+        initial_condition="sin(2*pi*x)",
+        boundary_conditions=ZERO,
+    ),
 }
 
 
@@ -211,15 +218,6 @@ def test_falls_back_where_the_step_does_not_apply(monkeypatch):
     monkeypatch.setenv("PINNRL_NATIVE_SPECIALIZE", "1")
     cases = {
         "another loss": (PROBLEMS["heat"], dict(loss_function="mae")),
-        "a function without a C derivative": (
-            lambda: CustomPDE(
-                "u_t - 0.1*u_xx - heaviside(u)",
-                domain=DOMAIN,
-                initial_condition="sin(pi*x)",
-                boundary_conditions=ZERO,
-            ),
-            {},
-        ),
         "an unknown function of the field": (
             lambda: CustomPDE(
                 "u_t - k*u_xx",
