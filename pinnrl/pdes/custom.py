@@ -1102,7 +1102,6 @@ class CustomPDE(PDEBase):
             or self._training_option("loss_function", "mse") != "mse"
             or x.device.type != "cpu"
             or x.dtype != torch.float32
-            or not self.time_dependent
             or _inside_function_transform()
             or not native.available()
         ):

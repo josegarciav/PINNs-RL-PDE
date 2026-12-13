@@ -180,7 +180,7 @@ It has no exponential and no branch, so the compiler vectorises it. A step evalu
 | No C++ compiler, or no OpenBLAS on Linux | autograd |
 | A residual given as a Python function | autograd |
 | An unknown function of a field, or a derivative of an unknown function | autograd |
-| A loss other than the squared one; a steady problem | general kernel |
+| A loss other than the squared one | general kernel |
 | A function in the equation with no C form (none of the listed ones) | general kernel |
 | A parameter made differentiable outside `trainable_parameters` | general kernel |
 | `derivatives="autograd"` | autograd, by request |
