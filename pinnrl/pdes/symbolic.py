@@ -27,6 +27,7 @@ from typing import cast
 import sympy
 import torch
 from sympy.parsing.sympy_parser import convert_xor, parse_expr, standard_transformations
+from sympy.printing.pycode import PythonCodePrinter
 
 # An identifier never starts right after a digit or a dot: the ``e`` of ``1e-4`` is an exponent.
 _IDENTIFIER = re.compile(r"(?<![0-9.])[A-Za-z_][A-Za-z0-9_]*")
@@ -167,6 +168,28 @@ class CompiledExpression:
         return out
 
 
+class _TensorPrinter(PythonCodePrinter):
+    """The printer of ``lambdify``, with ``sign`` as a call of the tensor function.
+
+    SymPy prints ``sign(u)`` as ``(0.0 if u == 0 else copysign(1, u))``, a Python
+    conditional that a tensor of several values cannot answer.
+    """
+
+    def _print_sign(self, expr):
+        return f"sign({self._print(expr.args[0])})"
+
+
+#: The settings ``lambdify`` gives its own printer for a namespace of plain functions.
+_TENSOR_PRINTER = _TensorPrinter(
+    {
+        "fully_qualified_modules": False,
+        "inline": True,
+        "allow_unknown_functions": True,
+        "user_functions": {name: name for name in [*TORCH_FUNCTIONS, "pi"]},
+    }
+)
+
+
 def derivative_name(field: str, coordinates: Coordinates) -> str:
     """Canonical spelling of a derivative: the field, ``_``, the coordinates sorted."""
     return f"{field}_{''.join(sorted(coordinates))}"
@@ -203,7 +226,10 @@ def compile_expression(
     fields = tuple(fields)
     coordinates = tuple(coordinates)
     local: dict[str, object] = {}
-    seen_fields, seen_derivs, seen_coords, seen_params = [], [], [], []
+    seen_fields: list[str] = []
+    seen_derivs: list[tuple[str, tuple[str, ...]]] = []
+    seen_coords: list[str] = []
+    seen_params: list[str] = []
     for ident in dict.fromkeys(_IDENTIFIER.findall(text)):
         canonical = _FUNCTION_ALIASES.get(ident, ident)
         if ident in fields:
@@ -214,7 +240,8 @@ def compile_expression(
         if split is not None:
             name = derivative_name(*split)
             local[ident] = sympy.Symbol(name)
-            if split not in seen_derivs:
+            # ``u_xy`` and ``u_yx`` are one derivative: kept once, under its first spelling
+            if name not in (derivative_name(*seen) for seen in seen_derivs):
                 seen_derivs.append(split)
             continue
         if ident in coordinates:
@@ -259,7 +286,9 @@ def compile_expression(
     deriv_names = [derivative_name(f, c) for f, c in seen_derivs]
     args = tuple(seen_fields + deriv_names + seen_coords + seen_params)
     symbols = [sympy.Symbol(a) for a in args]
-    fn = sympy.lambdify(symbols, expr, modules=[TORCH_FUNCTIONS, {"pi": math.pi}])
+    fn = sympy.lambdify(
+        symbols, expr, modules=[TORCH_FUNCTIONS, {"pi": math.pi}], printer=_TENSOR_PRINTER
+    )
     return CompiledExpression(
         text=text,
         expr=expr,

@@ -5,7 +5,8 @@ One property per test, run on every entry of a registry:
 - equations: ``pinnrl.pdes.catalog.CATALOG``;
 - samplers: ``pinnrl.config.SAMPLERS``;
 - optimizers: ``pinnrl.config.OPTIMIZERS``;
-- process units: every class of ``pinnrl.process`` with a network form (``custom_pde``).
+- process units: every class of ``pinnrl.process`` with a network form (``custom_pde``);
+- the functions of a text equation: ``pinnrl.pdes.symbolic.TORCH_FUNCTIONS``.
 
 A new entry is picked up without a line changed here and has to meet the same contract.
 ``test_contracts.py`` holds the architectures; ``test_catalog.py`` holds the two older
@@ -26,6 +27,7 @@ import pinnrl.process as process
 from pinnrl import CustomPDE, native
 from pinnrl.config import OPTIMIZERS, SAMPLERS
 from pinnrl.pdes.catalog import CATALOG, from_catalog
+from pinnrl.pdes.symbolic import _FUNCTION_ALIASES, TORCH_FUNCTIONS, compile_expression
 
 KEYS = sorted(CATALOG)
 EXACT = [key for key in KEYS if CATALOG[key].get("exact_solution")]
@@ -354,3 +356,48 @@ def test_the_scaled_form_of_a_unit_trains_with_every_optimizer(name, optimizer):
     losses = trainer.train_steps(num_steps=_steps(optimizer))["loss"]
     assert all(np.isfinite(losses))
     assert min(losses[-3:]) < losses[0]
+
+
+# --------------------------------------------------------- the text of an equation
+#: How a function is written when its name in the list is SymPy's (``Abs`` is ``abs``).
+WRITTEN = {sympy_name: written for written, sympy_name in _FUNCTION_ALIASES.items()}
+TWO_ARGUMENTS = {"atan2", "Min", "Max"}
+#: An argument between 0.2 and 0.7, for the functions that are not defined everywhere.
+INSIDE = "0.2 + 0.5*{0}^2/(1 + {0}^2)"
+NOT_EVERYWHERE = {"log", "sqrt", "asin", "acos"}
+
+
+@pytest.mark.parametrize("name", sorted(TORCH_FUNCTIONS))
+def test_a_function_of_the_list_works_in_an_equation(name):
+    """On a batch of points of both signs, with the value the tensor function gives."""
+    form = INSIDE if name in NOT_EVERYWHERE else "{0}"
+    arguments = [form.format(a) for a in (["u", "x"] if name in TWO_ARGUMENTS else ["u"])]
+    text = f"{WRITTEN.get(name, name)}({', '.join(arguments)})"
+    expression = compile_expression(text, ["u"], ["x", "t"])
+    generator = torch.Generator().manual_seed(0)
+    values = {
+        "u": torch.randn(16, 1, generator=generator),
+        "x": torch.randn(16, 1, generator=generator),
+    }
+    inside = {a: 0.2 + 0.5 * v**2 / (1 + v**2) for a, v in values.items()}
+    given = inside if name in NOT_EVERYWHERE else values
+    expected = TORCH_FUNCTIONS[name](*(given[a] for a in ("u", "x")[: len(arguments)]))
+    torch.testing.assert_close(expression(values, values["u"]), expected, rtol=1e-6, atol=1e-6)
+
+
+def test_the_letters_of_a_derivative_name_it_in_any_order():
+    """``u_xy`` and ``u_yx`` in one equation are one derivative, asked for once."""
+    domain = {"x": (0.0, 1.0), "y": (0.0, 1.0), "t": (0.0, 1.0)}
+    both = CustomPDE("u_t - u_xy - u_yx - u_xyx*u_yxx", domain=domain, initial_condition="x*y")
+    once = CustomPDE("u_t - 2*u_xy - u_xxy^2", domain=domain, initial_condition="x*y")
+
+    def asked(pde):  # each derivative once, whatever the order of its letters
+        return [(name, tuple(sorted(letters))) for name, letters in pde._equations[0].derivatives]
+
+    assert asked(both) == asked(once) and len(set(asked(both))) == len(asked(both))
+    net = _net(both)
+    x, t = _points(both, n=16)
+    first = both.compute_residual(net, x, t).detach()
+    torch.testing.assert_close(
+        once.compute_residual(net, x, t).detach(), first, rtol=1e-5, atol=1e-6
+    )
