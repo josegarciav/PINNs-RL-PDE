@@ -95,7 +95,7 @@ Each run writes a folder under `./runs/` in the current directory:
 | `history.json` (and an identical `metrics.json`) | Per-epoch losses, learning rate and, in inverse mode, parameter values |
 | `final_model.pt` | Model weights (reload with `pinnrl.training.train.load_run`) |
 | `experiment.log`, `live_snapshot.npz` | The training log; the prediction and residual grid the dashboard plots |
-| `visualizations/final_training_history.png`, `final_solution_comparison.png`, `collocation_evolution.png` | Plots |
+| `visualizations/final_training_history.html`, `final_solution_comparison.html`, `collocation_evolution.png` | Plots: the losses, the solution against the exact one (when the problem has one), and where the points were placed. The first two are interactive pages; with the `kaleido` package installed each also gets a `.png` copy |
 
 - **Inverse mode**: training that also identifies parameters of the equation from measurements.
 

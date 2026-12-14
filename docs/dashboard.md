@@ -29,13 +29,22 @@ pinnrl-dashboard --port 8051 --no-browser
 - the parameter trajectory in inverse mode, against the true value when known;
 - interactive 3-D surfaces of the predicted `u(x, t)` and the PDE residual.
 
-The surfaces are read from the run's `live_snapshot.npz`, written every `validation_frequency` epochs plus at the start and the end. 2-D PDEs are shown as a time slice.
+The figures are read from the run's `live_snapshot.npz`, written every `validation_frequency` epochs plus at the start and the end. What they show follows from the problem:
+
+| Problem | Drawn over | Held |
+|---|---|---|
+| One space axis | the surface over $(x, t)$ | nothing |
+| Two space axes or more | the surface over the first two | time at the middle of its interval, the further axes at the middle of theirs (the caption says where) |
+| An ODE | a line over $t$ | nothing |
+| Steady, one space axis | a line over $x$ | nothing |
+
+- **A system**: a panel per field, and a residual panel per equation.
 
 ## Collocation & Solution
 
 For a finished run, this tab shows:
 
-- the predicted and exact solution surfaces, with a time slider (the exact panel is empty for PDEs without a closed form);
+- the predicted and exact solution, a panel per field, over the axes of the table above (the exact panel is empty for PDEs without a closed form);
 - the point-wise error;
 - where the collocation points were placed over training, which is how you check what an adaptive sampler did.
 

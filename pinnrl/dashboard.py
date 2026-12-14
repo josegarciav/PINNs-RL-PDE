@@ -1905,8 +1905,10 @@ def update_epoch_progress(experiment, _):
         pct = 100
     elif status == "running":
         text += " (Running)"
+    elif status == "failed":
+        text += f" (Failed: {metadata.get('error', 'no error recorded')})"
 
-    color = "#4CAF50" if status == "completed" else "#2196F3"
+    color = {"completed": "#4CAF50", "failed": "#d62728"}.get(status, "#2196F3")
 
     return text, {**base_style, "width": f"{pct}%", "backgroundColor": color}
 
@@ -2487,7 +2489,7 @@ def _empty_3d_figure(message: str) -> go.Figure:
     ],
 )
 def update_live_snapshot(experiment, _n_intervals):
-    """Read ``live_snapshot.npz`` for the selected experiment and render two surfaces.
+    """Read ``live_snapshot.npz`` for the selected experiment and draw its fields and residuals.
 
     The trainer writes this file every ``validation_frequency`` epochs (plus
     once before the first epoch and once after the last), so the Monitor tab
@@ -2501,40 +2503,13 @@ def update_live_snapshot(experiment, _n_intervals):
         empty = _empty_3d_figure("Snapshot not available yet — waiting for first save")
         return empty, empty, ""
     try:
-        data = np.load(snapshot_path)
-        axis_x = data["axis_x"]
-        axis_y = data["axis_y"]
-        u_pred = data["u_pred"]
-        residual = data["residual"]
-        epoch = int(data["epoch"]) if "epoch" in data.files else 0
-        dimension = int(data["dimension"]) if "dimension" in data.files else 1
-        x_label = str(data["x_label"]) if "x_label" in data.files else "x"
-        y_label = str(data["y_label"]) if "y_label" in data.files else "t"
-        fixed_t = float(data["fixed_t"]) if "fixed_t" in data.files else float("nan")
+        from pinnrl.plots import snapshot_figures
+
+        with np.load(snapshot_path) as data:
+            return snapshot_figures(data)
     except Exception as exc:
         empty = _empty_3d_figure(f"Snapshot read error: {exc}")
         return empty, empty, ""
-
-    pred_fig = go.Figure(data=[go.Surface(x=axis_x, y=axis_y, z=u_pred, colorscale="viridis")])
-    pred_fig.update_layout(
-        title="Predicted solution u",
-        scene=dict(xaxis_title=x_label, yaxis_title=y_label, zaxis_title="u"),
-        margin=dict(l=0, r=0, t=40, b=0),
-    )
-
-    res_fig = go.Figure(
-        data=[go.Surface(x=axis_x, y=axis_y, z=residual, colorscale="RdBu", reversescale=True)]
-    )
-    res_fig.update_layout(
-        title="PDE residual",
-        scene=dict(xaxis_title=x_label, yaxis_title=y_label, zaxis_title="residual"),
-        margin=dict(l=0, r=0, t=40, b=0),
-    )
-
-    caption = f"Snapshot @ epoch {epoch}"
-    if dimension == 2 and not np.isnan(fixed_t):
-        caption += f"  (slice at t = {fixed_t:.3f})"
-    return pred_fig, res_fig, caption
 
 
 @app.callback(
@@ -2789,7 +2764,7 @@ def update_pde_comparison(_):
             try:
                 with open(metadata_file) as f:
                     meta = json.load(f)
-                    pde_type = meta.get("pde_type") or meta.get("pde_name")
+                    pde_type = meta.get("pde_name") or meta.get("pde_type")
             except Exception:
                 pass
 
@@ -2799,7 +2774,7 @@ def update_pde_comparison(_):
                 try:
                     with open(config_file) as f:
                         cfg = yaml.safe_load(f)
-                        pde_type = cfg.get("pde_type") or cfg.get("pde", {}).get("name")
+                        pde_type = cfg.get("pde", {}).get("name") or cfg.get("pde_type")
                 except Exception:
                     pass
 

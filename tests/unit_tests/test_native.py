@@ -132,6 +132,11 @@ def test_value_only_and_validation():
     assert du == {} and torch.allclose(u, _forward(linears, x), atol=1e-6)
     with pytest.raises(RuntimeError, match="float32"):
         native.mlp_jets(linears, x.double())
+    # Points narrower or wider than the first layer: the kernel would read the weights as
+    # another matrix and answer numbers (a 4-D problem's snapshot did, with 3 of 5 columns).
+    for width in (1, 3):
+        with pytest.raises(ValueError, match="takes 2 input columns"):
+            native.mlp_jets(linears, torch.rand(10, width))
     tanh, lin = torch.nn.Tanh, torch.nn.Linear
     assert native.supported_layers([lin(2, 4), tanh(), lin(4, 1)]) is not None
     assert (

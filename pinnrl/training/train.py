@@ -352,6 +352,13 @@ def _attach_synthetic_observations(pde, config_dict):
     if sensors and any(s.values is None for s in sensors):
         pde.observe(seed=int(inverse_cfg.get("obs_seed", 0)))  # each sensor's own noise
     elif mode == "inverse" and pde.observation_data is None and has_unknowns and not sensors:
+        if not pde.has_exact_solution:
+            raise ValueError(
+                f"{pde.config.name}: an inverse run needs measurements and this problem has "
+                "none. Give it sensors with records (`sensors:` in the specification), a file "
+                "of observations (`--obs-path`), or an `exact_solution` to draw synthetic "
+                "ones from."
+            )
         n_obs = int(inverse_cfg.get("obs_points", 200))
         noise = float(inverse_cfg.get("obs_noise", 0.01))
         seed = int(inverse_cfg.get("obs_seed", 0))

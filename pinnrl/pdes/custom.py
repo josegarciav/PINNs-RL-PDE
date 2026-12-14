@@ -49,6 +49,21 @@ if TYPE_CHECKING:
 _DUMMY_COORDINATE = "_x"  # the spatial input an ODE's network ignores
 
 
+def _plain(value):
+    """``value`` in the types YAML's safe loader reads back: dicts, lists, numbers, text."""
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, torch.Tensor):
+        return _plain(value.detach().cpu().tolist())
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    if hasattr(value, "item"):  # a NumPy scalar
+        return value.item()
+    return str(value)
+
+
 def resolve_input_paths(spec: Mapping[str, Any], base_dir: str | Path) -> dict[str, Any]:
     """A copy of ``spec`` whose relative ``inputs[*].path`` entries are taken from ``base_dir``."""
     spec = dict(spec)
@@ -844,7 +859,51 @@ class CustomPDE(PDEBase):
         self.unknown_functions.to(device)
         network = PINNModel(config=config, device=device).to(device)
         network.native_values = derivatives != "autograd"
-        return PDETrainer(model=network, pde=self, config=config, device=device)
+        trainer = PDETrainer(model=network, pde=self, config=config, device=device)
+        trainer.run_config = self._run_config(
+            architecture, {**packaged, **model}, training_cfg, derivatives
+        )
+        return trainer
+
+    def _run_config(self, architecture, options, training, derivatives) -> dict[str, Any] | None:
+        """What ``load_run`` rebuilds this problem and its network from: a run's ``config.yaml``.
+
+        The same blocks as the snapshot of a ``pinnrl-train --pde-file`` run. ``None`` for a
+        problem with no text form (a residual, a condition or an exact solution given as a
+        function), which a specification cannot rebuild.
+        """
+        given_as_functions = (self._residual_fn, self._ic_fn, self._velocity_fn, self._exact_fn)
+        if any(fn is not None for fn in given_as_functions):
+            return None
+        spec = self.to_dict()
+        model = {
+            "architecture": architecture,
+            "input_dim": self.config.input_dim,
+            "output_dim": self.config.output_dim,
+            "derivatives": derivatives,
+        }
+        for key in ("input_bounds", "output_scale", "output_offset", "conditions", "periodic"):
+            if options.get(key) is not None:
+                model[key] = options[key]
+        return _plain(
+            {
+                "pde": {
+                    "name": self.config.name,
+                    "architecture": architecture,
+                    "custom": spec,
+                    "domain": self.config.domain,
+                    "time_domain": self.config.time_domain,
+                    "dimension": self.config.dimension,
+                    "input_dim": self.config.input_dim,
+                    "output_dim": self.config.output_dim,
+                },
+                "pde_type": "custom",
+                "model": model,
+                "architectures": {architecture: options},
+                "training": training,
+                "rl": {"enabled": False},
+            }
+        )
 
     # ------------------------------------------------------------------ physics
     def _parameter_values(self) -> dict[str, Any]:

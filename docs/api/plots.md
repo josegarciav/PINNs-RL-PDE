@@ -4,6 +4,14 @@
 
 ::: plots.solution_grid
 
+::: plots.field_slice
+
+::: plots.FieldSlice
+
+::: plots.fields_figure
+
+::: plots.snapshot_figures
+
 ::: plots.plot_training_history
 
 ::: plots.plot_solution_comparison

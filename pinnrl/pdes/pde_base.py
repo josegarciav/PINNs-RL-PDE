@@ -120,6 +120,9 @@ class PDEBase:
 
     time_order = 1
 
+    #: An ODE: the fields depend on time alone, and the network's space column is unused.
+    is_ode = False
+
     #: ``"auto"`` or ``"autograd"``: where the residual's derivatives come from. With
     #: ``"auto"`` :meth:`compute_derivatives` asks the network's compiled kernel
     #: (:mod:`pinnrl.native`) and falls back to autograd where it does not apply;

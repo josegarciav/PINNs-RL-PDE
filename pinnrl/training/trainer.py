@@ -128,6 +128,11 @@ def _as_float(value):
 class PDETrainer:
     """Trainer for Physics-Informed Neural Networks."""
 
+    #: What :func:`pinnrl.training.train.load_run` rebuilds the problem and the network
+    #: from. :meth:`train` writes it as ``config.yaml`` into a run folder that has none;
+    #: ``build_trainer`` of a problem given as text sets it.
+    run_config: dict[str, Any] | None = None
+
     def __init__(
         self,
         model: nn.Module,
@@ -312,19 +317,34 @@ class PDETrainer:
             for group in self.optimizer.param_groups:
                 group["lr"] = lr
 
+    def _write_run_config(self, experiment_dir: str) -> None:
+        """Write :attr:`run_config` as the folder's ``config.yaml``, unless it has one."""
+        path = os.path.join(experiment_dir, "config.yaml")
+        if self.run_config is None or os.path.exists(path):
+            return
+        import yaml
+
+        try:
+            text = yaml.safe_dump(self.run_config)
+        except yaml.YAMLError as exc:  # a value with no text form: the run cannot be reloaded
+            self.logger.warning(f"No config.yaml written, the run will not reload: {exc}")
+            return
+        with open(path, "w") as f:
+            f.write(text)
+
     def _save_live_snapshot(
         self,
         experiment_dir: str,
         epoch: int,
         grid_size: int = 60,
     ) -> None:
-        """Persist a small grid of predictions + residuals for the live dashboard.
+        """Persist a small grid of predictions and residuals for the live dashboard.
 
-        Writes ``live_snapshot.npz`` with predicted ``u`` (output channel 0) and
-        residual fields on a ``grid_size``² grid: ``(x, t)`` for 1-D PDEs,
-        ``(x1, x2)`` at the mid time for 2-D. The dashboard's Monitor sub-tab polls this
-        file via the existing ``dcc.Interval`` and renders ``go.Surface``
-        plots, giving the user a live view of the solution as it converges.
+        Writes ``live_snapshot.npz`` with every field and every equation's residual on
+        a slice of the domain (:func:`pinnrl.plots.field_slice`): the ``(x, t)`` surface
+        of a problem on one space axis, the first two space axes at the middle time
+        otherwise, a line over time for an ODE. The dashboard's Monitor sub-tab polls
+        this file and draws it (:func:`pinnrl.plots.snapshot_figures`).
 
         Wrapped in a broad ``except`` because viz failures must never crash
         the training loop.
@@ -332,96 +352,31 @@ class PDETrainer:
         if not experiment_dir:
             return
         try:
-            dim = int(getattr(self.pde, "dimension", 1))
-            time_lo, time_hi = float(self.pde.time_domain[0]), float(self.pde.time_domain[1])
-            self.model.eval()
+            from pinnrl.plots import field_slice
 
-            if dim <= 1:
-                x_lo, x_hi = float(self.pde.domain[0][0]), float(self.pde.domain[0][1])
-                xs = np.linspace(x_lo, x_hi, grid_size, dtype=np.float32)
-                ts = np.linspace(time_lo, time_hi, grid_size, dtype=np.float32)
-                xx, tt = np.meshgrid(xs, ts, indexing="xy")
-                x_flat = torch.tensor(xx.reshape(-1, 1), device=self.device)
-                t_flat = torch.tensor(tt.reshape(-1, 1), device=self.device)
-                with torch.no_grad():
-                    u_pred = self.model(torch.cat([x_flat, t_flat], dim=1))
-                # Multi-channel outputs (dataset modes) collapse to channel 0
-                # for the dashboard surface plot.
-                u_pred_np = u_pred.detach().cpu().numpy()
-                if u_pred_np.ndim == 2 and u_pred_np.shape[-1] > 1:
-                    u_pred_np = u_pred_np[..., 0]
-                u_pred_np = u_pred_np.reshape(grid_size, grid_size)
-
-                # Residual needs grad → enable then detach.
-                x_g = x_flat.detach().clone().requires_grad_(True)
-                t_g = t_flat.detach().clone().requires_grad_(True)
-                try:
-                    residual = self.pde.compute_residual(self.model, x_g, t_g)
-                    residual_np = residual.detach().cpu().numpy().reshape(grid_size, grid_size)
-                except Exception:
-                    residual_np = np.zeros_like(u_pred_np)
-
-                np.savez(
-                    os.path.join(experiment_dir, "live_snapshot.npz"),
-                    axis_x=xs,
-                    axis_y=ts,
-                    u_pred=u_pred_np,
-                    residual=residual_np,
-                    epoch=int(epoch),
-                    dimension=1,
-                    x_label="x",
-                    y_label="t",
-                    fixed_t=float("nan"),
-                )
-            else:
-                x1_lo, x1_hi = float(self.pde.domain[0][0]), float(self.pde.domain[0][1])
-                x2_lo, x2_hi = float(self.pde.domain[1][0]), float(self.pde.domain[1][1])
-                fixed_t = 0.5 * (time_lo + time_hi)
-                xs1 = np.linspace(x1_lo, x1_hi, grid_size, dtype=np.float32)
-                xs2 = np.linspace(x2_lo, x2_hi, grid_size, dtype=np.float32)
-                xx1, xx2 = np.meshgrid(xs1, xs2, indexing="xy")
-                x_flat = torch.tensor(
-                    np.stack([xx1.reshape(-1), xx2.reshape(-1)], axis=1),
-                    device=self.device,
-                    dtype=torch.float32,
-                )
-                t_flat = torch.full(
-                    (x_flat.shape[0], 1), fixed_t, dtype=torch.float32, device=self.device
-                )
-                with torch.no_grad():
-                    u_pred = self.model(torch.cat([x_flat, t_flat], dim=1))
-                u_pred_np = u_pred.detach().cpu().numpy()
-                if u_pred_np.ndim == 2 and u_pred_np.shape[-1] > 1:
-                    u_pred_np = u_pred_np[..., 0]
-                u_pred_np = u_pred_np.reshape(grid_size, grid_size)
-
-                x_g = x_flat.detach().clone().requires_grad_(True)
-                t_g = t_flat.detach().clone().requires_grad_(True)
-                try:
-                    residual = self.pde.compute_residual(self.model, x_g, t_g)
-                    residual_np = residual.detach().cpu().numpy()
-                    if residual_np.ndim == 2 and residual_np.shape[-1] > 1:
-                        residual_np = residual_np[..., 0]
-                    residual_np = residual_np.reshape(grid_size, grid_size)
-                except Exception:
-                    residual_np = np.zeros_like(u_pred_np)
-
-                np.savez(
-                    os.path.join(experiment_dir, "live_snapshot.npz"),
-                    axis_x=xs1,
-                    axis_y=xs2,
-                    u_pred=u_pred_np,
-                    residual=residual_np,
-                    epoch=int(epoch),
-                    dimension=2,
-                    x_label="x1",
-                    y_label="x2",
-                    fixed_t=float(fixed_t),
-                )
+            middle = 0.5 * (float(self.pde.time_domain[0]) + float(self.pde.time_domain[1]))
+            why = ""
+            try:
+                piece = field_slice(self.model, self.pde, grid_size, t=middle, residual=True)
+            except Exception as exc:  # the solution is still worth showing
+                piece = field_slice(self.model, self.pde, grid_size, t=middle)
+                why = str(exc)
+            lines = len(piece.axes) == 1
+            np.savez(
+                os.path.join(experiment_dir, "live_snapshot.npz"),
+                axis_x=piece.coordinates[0],
+                axis_y=np.zeros(0) if lines else piece.coordinates[1],
+                u_pred=piece.predicted,
+                residual=np.zeros(0) if piece.residual is None else piece.residual,
+                residual_error=why,
+                epoch=int(epoch),
+                x_label=piece.axes[0],
+                y_label="" if lines else piece.axes[1],
+                fields=np.array(piece.fields),
+                fixed=piece.caption,
+            )
         except Exception as exc:  # pragma: no cover - defensive
             self.logger.debug(f"Live snapshot skipped: {exc}")
-        finally:
-            self.model.train()
 
     def _set_precision(self) -> None:
         """Put the network in ``training.precision`` (``auto``: float64 with ``lm``, ``filter``).
@@ -1009,6 +964,7 @@ class PDETrainer:
 
             # Setup experiment-specific logging
             self.setup_experiment_logging(experiment_dir)
+            self._write_run_config(experiment_dir)
 
             # Create visualization directory
             viz_dir = os.path.join(experiment_dir, "visualizations")

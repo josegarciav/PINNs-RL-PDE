@@ -47,6 +47,7 @@ class PendulumEquation(PDEBase):
     """
 
     time_order = 2
+    is_ode = True
 
     def __init__(self, config: PDEConfig, **kwargs):
         super().__init__(config)

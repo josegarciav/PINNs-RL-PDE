@@ -428,6 +428,13 @@ def mlp_jets(
         raise RuntimeError("the native kernel needs float32 inputs on the CPU")
     if norms and len(norms) != len(linears) - 1:
         raise ValueError("norms needs one LayerNorm per hidden layer")
+    if x.dim() != 2 or x.shape[1] != linears[0].in_features:
+        # The kernel reads the first layer's weights by the points' width: any other width
+        # would be read as numbers of another matrix, without an error.
+        raise ValueError(
+            f"the network takes {linears[0].in_features} input columns, "
+            f"the points have shape {tuple(x.shape)}"
+        )
     cols, alphas = taylor_streams(derivatives)
     if cols and (cols[0] < 0 or cols[-1] >= x.shape[1]):
         raise ValueError(f"derivative columns must be in 0..{x.shape[1] - 1}, got {cols}")
