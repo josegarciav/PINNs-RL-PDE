@@ -14,7 +14,7 @@ The direction follows from both: **`pinnrl` becomes the place where physics-info
 | Theme | Release | What a user gains |
 |---|---|---|
 | Accuracy per second (research bets, below) | v0.9–v0.10 | A lower error in the same time, by an optimizer, an architecture and a training controller built for physics-informed losses |
-| The engine, everywhere | v0.9 | The fastest PINN step on a CPU on every problem the package solves and on every machine; custom networks at the same speed; twins that run outside Python |
+| The engine, everywhere | v0.9–v0.10 | The fastest PINN step on a CPU on every problem the package solves and on every machine; custom networks at the same speed; twins that run outside Python |
 | Tests that protect the architecture | every release | Nothing existing breaks when a component is added; dead code removed |
 | The dashboard as an experiment tracker | v0.9–v0.10 | Runs searched, compared and traced from data to result |
 | `pinnrl.gym`: process environments and control | v0.10 | Standard RL environments of real unit operations, with baselines (PID, MPC) and a twin in the loop |
@@ -195,9 +195,9 @@ $$
 
 Baseline to beat: the same task with a general 4 × 64 network retrained by Adam, and with the reference solver as the environment. It fails if a policy trained on this model does not match one trained on the solver, or if the loop is not at least ten times faster than with the general network. It builds on R2 (the linear last layer) and feeds [`pinnrl.gym`](#v010-pinnrlgym-process-environments-and-control), where the PINN world model is planned.
 
-## v0.9: the engine, everywhere
+## After v0.9.0: the engine, everywhere
 
-In progress. Already built in this release ([history](history.md#unreleased-v09-so-far)): the compiled kernel is the default engine; a benchmark against PyTorch, JAX and DeepXDE on nine equations ([I17](benchmarks.md#the-step-against-the-alternatives-experiment-i17)); a step compiled per equation, which covers forward and inverse problems, scaled networks and layer normalization (1.3–1.4× the general kernel with normalization on). The aim of what remains is that the engine's lead holds on every problem the package solves and on the machines most users have, and that everything later (control, design, discovery) is built on it.
+v0.9.0 was released on 2026-12-14 ([history](history.md#v09-the-engine-everywhere-released-2026-12-14)). Built in it: the compiled kernel is the default engine; a benchmark against PyTorch, JAX and DeepXDE on nine equations ([I17](benchmarks.md#the-step-against-the-alternatives-experiment-i17)); a step compiled per equation, which covers forward and inverse problems, scaled networks and layer normalization (1.3–1.4× the general kernel with normalization on). The aim of what remains is that the engine's lead holds on every problem the package solves and on the machines most users have, and that everything later (control, design, discovery) is built on it.
 
 - **The rest of the step in the compiled call.** The boundary and initial points, the loss reduction and Adam inside the same call (0.5 ms of heat's 3.5); L-BFGS on the compiled gradients in float64, since L-BFGS is what does the learning on the stiff process problems (J13); unknown functions of a field (a closure $f(u)$), which still run on autograd. Steady problems are in the step since 2026-12-13: it was held back from them for no reason that the random equations of T2 could find (83 of 83 steady problems within 6e-05 of autograd, and the same loss over 40 steps on the catalog's five). *Gain: one call per step on every problem, and second-order training at engine speed.*
 - **Beyond one core, beyond one machine.** The step's matrix products are single-threaded on Apple's matrix unit, where threads do not add. On Linux and x86 the blocks of the compiled step are independent and can run on a core each. *Gain: the lead held on the machines most users have; timed there first, since I17's table is one Apple M4.*

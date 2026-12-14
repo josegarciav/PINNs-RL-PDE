@@ -11,6 +11,12 @@ This is the terse list of changes per release. What each release set out to do a
 
 ## [Unreleased]
 
+---
+
+## [0.9.0] — 2026-12-14
+
+The engine and the measured-error release. The compiled kernel is the default engine, and a step compiled per equation (C++ generated from the equation's text) covers forward, inverse and steady problems, scaled networks and layer normalization; against eager PyTorch, `torch.compile`, `torch.func`, JAX, DeepXDE and PhysicsNeMo on nine equations it is first on an Apple M4 (I17; on a Linux x86 runner JAX's forward mode is 1–11 % ahead on seven of them). Training gains two least-squares optimizers (Levenberg–Marquardt and a Kalman filter over a stream of points), the last layer solved by variable projection, initial, boundary and periodic data built into the network, and marching in time windows. The error of a trained network can be measured without the exact solution (`error_map`, `error_fit`), with a flag that says when not to use the number; the flag's rule was written before its test and then tested on 205 models it had not seen. The tests now protect the architecture: contracts for every extension point (T1), random equations checking both compiled engines against autograd (T2), and every documented workflow end to end (T3).
+
 ### Changed
 - **The step compiled per equation takes steady problems.** A problem without `t` ran on the general kernel. Checked on the 83 random steady problems of roadmap T2 that have no function of a field to identify (5.8e-05 from autograd at most) and on the catalog's five (`poisson`, `poisson_4d`, `helmholtz`, `bratu`, `steady_convection_diffusion`: the same loss over 40 steps of training, to 7e-07).
 - **The step compiled per equation takes `abs`, `sign`, `heaviside`, `relu` and `sigmoid`.** An equation with one of them ran on the general kernel: SymPy had no C form for its derivative. The symbols are now real (the derivative of `abs` is `sign`), `relu(x)` is read as `max(x, 0)` and `sigmoid(x)` as `1/(1 + exp(-x))`, and the delta in the derivative of a step is dropped, as autograd drops it. Every function of the equation text now has a compiled step. Found by the random equations of roadmap T2 (30 of 103 time-dependent problems fell back), and checked on them.

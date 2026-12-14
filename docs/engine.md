@@ -145,7 +145,7 @@ The switch is at exactly evaluation 32 whether the library was cached or not, so
 
 ### Blocks
 
-`PINNRL_NATIVE_BLOCK` sets the points per block (default 1,024). On an Apple M4, blocks of 1,024 are as fast as the whole batch and smaller ones are slower (I17). The blocks are independent, which a threaded version would use ([roadmap](roadmap.md#v09-the-engine-everywhere)).
+`PINNRL_NATIVE_BLOCK` sets the points per block (default 1,024). On an Apple M4, blocks of 1,024 are as fast as the whole batch and smaller ones are slower (I17). The blocks are independent, which a threaded version would use ([roadmap](roadmap.md#after-v090-the-engine-everywhere)).
 
 ## The rational `tanh`
 
