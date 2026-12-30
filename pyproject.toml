@@ -154,12 +154,7 @@ convention = "google"
 known-first-party = ["pinnrl"]
 
 [tool.coverage.run]
-source = ["pinnrl"]
-omit = [
-    "pinnrl/dashboard.py",
-    "pinnrl/main.py",
-    "pinnrl/training/train.py",
-]
+source = ["pinnrl"]  # the whole package: the dashboard and both command lines too (roadmap T5)
 
 [tool.coverage.report]
 fail_under = 90

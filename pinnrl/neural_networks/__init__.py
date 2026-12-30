@@ -156,6 +156,18 @@ class PINNModel(BaseNetwork):
         self.conditions = None
         self.built_in = None
 
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        """Weights saved before v0.6.0 have no output scaling: an unscaled network's is the identity.
+
+        Without this a run folder of v0.4 or v0.5 does not reload (``Missing key(s) in
+        state_dict: "_out_scale", "_out_offset"``). A network built with a scaling still
+        needs both keys.
+        """
+        if not self.scaled:
+            for name in ("_out_scale", "_out_offset"):
+                state_dict.setdefault(prefix + name, getattr(self, name).detach().clone())
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+
     def _inner(self, config: "Config", config_with_device) -> BaseNetwork:
         """The network named by ``config.model.architecture``."""
         if self.architecture == "fourier":

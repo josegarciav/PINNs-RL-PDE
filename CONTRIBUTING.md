@@ -15,7 +15,7 @@ uv run pre-commit install       # ruff (lint + format), and output stripping for
 
 ```bash
 uv run pytest                                   # the full suite, about 30 s on a laptop
-uv run pytest --cov=pinnrl --cov-fail-under=90  # coverage gate
+uv run pytest --cov=pinnrl --cov-fail-under=90  # coverage gate: the whole package, the dashboard included
 uv run ruff format --check . && uv run ruff check .
 uv run mypy                                     # type check of the package (config in pyproject.toml)
 uv run mkdocs build --strict                    # docs, including the API reference
@@ -58,6 +58,8 @@ scripts/verify_release.sh 3.12                  # clean wheel: entry points, doc
 ## Releases (maintainers)
 
 Bump `version` in `pyproject.toml`, date the CHANGELOG section, and run `scripts/verify_release.sh`. Then publish a GitHub Release tagged `vX.Y.Z`. The publish workflow refuses to run if the tag doesn't match the version, re-runs the clean-wheel checks, and uploads to PyPI via trusted publishing.
+
+After the release is out, run `scripts/make_release_fixture.sh vX.Y.Z` and commit `tests/fixtures/runs/vX.Y.Z/`: run folders written by that release, which `tests/unit_tests/test_compatibility.py` reloads with every later one. The test fails until the fixture is there.
 
 ## Conduct
 

@@ -1,0 +1,51 @@
+{
+  "status": "completed",
+  "start_time": "2026-12-28 22:42:49",
+  "total_epochs": 2,
+  "current_epoch": 2,
+  "pde_type": "CustomPDE",
+  "pde_name": "Fisher-KPP",
+  "architecture": "feedforward",
+  "training_params": {
+    "num_epochs": 2,
+    "batch_size": 64,
+    "num_points": 64,
+    "validation_frequency": 10
+  },
+  "collocation_distribution": "uniform",
+  "rl_enabled": false,
+  "optimizer": "adam",
+  "mode": "forward",
+  "trainable_parameters": [],
+  "true_parameters": {},
+  "final_loss": 5.719577312469482,
+  "best_val_loss": 5.849056243896484,
+  "last_updated": "2026-12-28 22:42:49",
+  "training_time_minutes": 0.0021236333333333334,
+  "early_stopping_triggered": false,
+  "end_time": "2026-12-28 22:42:49",
+  "domain": [
+    [
+      -10.0,
+      10.0
+    ]
+  ],
+  "time_domain": [
+    0.0,
+    4.0
+  ],
+  "boundary_conditions": {
+    "dirichlet": {
+      "left": 1.0,
+      "right": 0.0
+    }
+  },
+  "initial_condition": {
+    "type": "custom"
+  },
+  "pde_parameters": {
+    "D": 1.0,
+    "r": 1.0
+  },
+  "identified_parameters": {}
+}

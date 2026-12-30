@@ -11,6 +11,15 @@ This is the terse list of changes per release. What each release set out to do a
 
 ## [Unreleased]
 
+### Added
+- **Run folders of every release since v0.4.0, as test fixtures** (roadmap T4, `tests/unit_tests/test_compatibility.py`). `scripts/make_release_fixture.sh <tag>` trains tiny runs with a release's own `pinnrl-train` from a clean wheel (forward, inverse, a YAML equation, the evaporator twin with an unknown fouling) and records what that release's `load_run` gives from them; today's `load_run` must give the same network and the dashboard must show the run.
+
+### Changed
+- **Coverage counts the whole package** (roadmap T5). The dashboard, the dashboard's launcher and `pinnrl-train` were left out of the measurement; with them it is 94 %, and CI's 90 % gate now applies to all of it.
+
+### Fixed
+- **Runs written by v0.4.0 and v0.5.0 did not reload.** `load_run` failed with `Missing key(s) in state_dict: "_out_scale", "_out_offset"`: those buffers came with output scaling in v0.6.0. A network without scaling now takes weights without them (its scaling is the identity) and gives the outputs those releases gave; a network with scaling still needs them.
+
 ---
 
 ## [0.9.0] — 2026-12-14

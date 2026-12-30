@@ -32,6 +32,11 @@ jobs:
         run: >
           uv run pytest -q
           ${{ matrix.python-version == '3.12' && '--cov=pinnrl --cov-report=term-missing --cov-fail-under=90' || '' }}
+      - name: Coverage of the package without the dashboard and the command lines stays at 90 %
+        if: matrix.python-version == '3.12'
+        run: >
+          uv run coverage report --fail-under=90
+          --omit=pinnrl/dashboard.py,pinnrl/main.py,pinnrl/training/train.py
 
   lint:
     name: Lint, format, lockfile

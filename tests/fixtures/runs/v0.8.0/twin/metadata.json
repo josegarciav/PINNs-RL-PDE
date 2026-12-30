@@ -1,0 +1,59 @@
+{
+  "status": "completed",
+  "start_time": "2026-12-28 22:44:59",
+  "total_epochs": 2,
+  "current_epoch": 2,
+  "pde_type": "CustomPDE",
+  "pde_name": "Falling-film evaporator",
+  "architecture": "feedforward",
+  "training_params": {
+    "num_epochs": 2,
+    "batch_size": 64,
+    "num_points": 64,
+    "validation_frequency": 10
+  },
+  "collocation_distribution": "uniform",
+  "rl_enabled": false,
+  "optimizer": "adam",
+  "mode": "forward",
+  "trainable_parameters": [],
+  "true_parameters": {},
+  "final_loss": 68.3478775024414,
+  "best_val_loss": 65.34374237060547,
+  "last_updated": "2026-12-28 22:44:59",
+  "training_time_minutes": 0.00283275,
+  "early_stopping_triggered": false,
+  "end_time": "2026-12-28 22:44:59",
+  "domain": [
+    [
+      0.0,
+      10.0
+    ]
+  ],
+  "time_domain": [
+    0.0,
+    60.0
+  ],
+  "boundary_conditions": {
+    "W": {
+      "dirichlet": {
+        "left": "W_in"
+      }
+    },
+    "X": {
+      "dirichlet": {
+        "left": "X_in"
+      }
+    }
+  },
+  "initial_condition": {},
+  "pde_parameters": {
+    "P": 0.15707963267948966,
+    "T_sat": 343.15,
+    "U": 2000.0,
+    "k_bpe": 4.0,
+    "lam": 2300000.0,
+    "v": 0.5
+  },
+  "identified_parameters": {}
+}

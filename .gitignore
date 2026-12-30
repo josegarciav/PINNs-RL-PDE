@@ -45,3 +45,7 @@ docs/linkedin/
 # Sensitive
 .env
 .claude/scheduled_tasks.lock
+
+# Run folders written by earlier releases: test fixtures (roadmap T4, scripts/make_release_fixture.sh)
+!tests/fixtures/runs/
+!tests/fixtures/runs/**

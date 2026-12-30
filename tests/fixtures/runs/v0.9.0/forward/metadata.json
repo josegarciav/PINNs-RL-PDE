@@ -1,0 +1,49 @@
+{
+  "status": "completed",
+  "start_time": "2026-12-28 22:45:49",
+  "total_epochs": 2,
+  "current_epoch": 2,
+  "pde_type": "HeatEquation",
+  "pde_name": "Heat Equation",
+  "architecture": "feedforward",
+  "training_params": {
+    "num_epochs": 2,
+    "batch_size": 64,
+    "num_points": 64,
+    "validation_frequency": 10
+  },
+  "collocation_distribution": "uniform",
+  "rl_enabled": false,
+  "optimizer": "adam",
+  "mode": "forward",
+  "trainable_parameters": [],
+  "true_parameters": {},
+  "final_loss": 6.065573692321777,
+  "best_val_loss": 6.019369602203369,
+  "last_updated": "2026-12-28 22:45:50",
+  "training_time_minutes": 0.00598135,
+  "early_stopping_triggered": false,
+  "end_time": "2026-12-28 22:45:50",
+  "domain": [
+    [
+      0.0,
+      2.0
+    ]
+  ],
+  "time_domain": [
+    0,
+    10
+  ],
+  "boundary_conditions": {
+    "periodic": {}
+  },
+  "initial_condition": {
+    "amplitude": 1.0,
+    "frequency": 2.0,
+    "type": "sin_exp_decay"
+  },
+  "pde_parameters": {
+    "alpha": 0.01
+  },
+  "identified_parameters": {}
+}
