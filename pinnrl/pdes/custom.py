@@ -333,6 +333,10 @@ class CustomPDE(PDEBase):
             the network predicts ``offset + scale * net(x̂)`` over inputs
             mapped to ``[-1, 1]``, so a problem written in metres, seconds and
             kelvin trains like one on the unit square.
+        normalize: The problem's default for ``build_trainer(normalize=...)``
+            and ``pinnrl-train`` (``--no-normalize`` turns it off). The network
+            forms of ``pinnrl.process`` set it where experiment D17 found the
+            scaled network more accurate.
         field_weights: ``{field: weight}`` for systems: the field's residual,
             initial and boundary errors enter the loss multiplied by this
             weight (default 1), so a slow or small component can be given
@@ -383,6 +387,7 @@ class CustomPDE(PDEBase):
         device: torch.device | str | None = None,
         time_order: int | None = None,
         architecture: str | None = None,
+        normalize: bool = False,
         **unknown: Any,
     ):
         """Build the problem; see the class docstring for the arguments."""
@@ -494,6 +499,8 @@ class CustomPDE(PDEBase):
                 raise ValueError(f"scale of {fname!r} must be positive")
             self.field_scales[fname] = (offset, scale)
         self._spec["scales"] = {k: list(v) for k, v in self.field_scales.items()}
+        self.normalize = bool(normalize)
+        self._spec["normalize"] = self.normalize
         unknown_weights = sorted(set(field_weights or {}) - set(self.fields))
         if unknown_weights:
             raise ValueError(
@@ -717,7 +724,7 @@ class CustomPDE(PDEBase):
         config_path: str | None = None,
         device: torch.device | str | None = None,
         model: Mapping[str, Any] | None = None,
-        normalize: bool = False,
+        normalize: bool | None = None,
         derivatives: str = "auto",
         conditions: str = "loss",
         **training: Any,
@@ -744,7 +751,8 @@ class CustomPDE(PDEBase):
         ``derivatives="autograd"`` never uses the kernel; ``"native"`` is the
         earlier name of ``"auto"``.
 
-        ``normalize=True`` non-dimensionalizes the network: its inputs are
+        ``normalize=True`` (the problem's own ``normalize`` when not given)
+        non-dimensionalizes the network: its inputs are
         mapped from the domain to ``[-1, 1]`` and its outputs are
         ``offset + scale * net`` with the ``scales`` of the problem (1 for a
         field without one). The equations stay in physical units.
@@ -827,6 +835,8 @@ class CustomPDE(PDEBase):
         if derivatives not in ("auto", "autograd", "native"):
             raise ValueError(f"derivatives must be 'auto' or 'autograd', not {derivatives!r}")
         self.derivatives = derivatives
+        if normalize is None:
+            normalize = self.normalize
         self._normalized = bool(normalize)
         if normalize:
             model.setdefault("input_bounds", self.normalization_bounds())

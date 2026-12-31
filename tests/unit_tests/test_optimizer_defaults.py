@@ -7,6 +7,8 @@
   an inverse run takes the ``inverse_training:`` block: neither.
 - Adam starts each network at the rate experiment D16 confirmed for it (the
   ``adam_learning_rate:`` block); a network without one keeps the packaged rate.
+- A process unit's network form is scaled by default where experiment D17 found the scaled
+  network more accurate.
 
 Both apply wherever the caller names nothing else.
 """
@@ -358,3 +360,56 @@ def test_the_command_line_closes_with_the_error_and_the_unknowns():
     assert lines[1] == "Identified: alpha = 0.1"
     unknown = CustomPDE("u_t - u_xx", domain={"x": (0, 1), "t": (0, 1)}, initial_condition="sin(pi*x)", boundary_conditions={"dirichlet": 0.0})  # fmt: skip
     assert closing_lines(unknown, unknown.build_trainer(optimizer="lm").model) == []
+
+
+# ------------------------------------------------------- a unit's form scaled by default (D17)
+#: D17's verdict: the forms scaled by default.
+SCALED = {"DryingDroplet": True, "FallingFilmEvaporator": True, "SprayDryer": True, "CounterCurrentDryer": False}  # fmt: skip
+
+
+def unit_form(name):
+    from pinnrl import process
+
+    unit = getattr(process, name)()
+    return unit.custom_pde() if name == "SprayDryer" else unit.custom_pde(60.0)
+
+
+@pytest.mark.parametrize("name", SCALED)
+def test_a_units_form_is_scaled_where_d17_found_it_more_accurate(name):
+    form = unit_form(name)
+    assert form.normalize is SCALED[name]
+    small = {"model": {"hidden_dims": [8]}}
+    assert form.build_trainer("feedforward", **small).model.scaled is SCALED[name]
+    assert form.build_trainer("feedforward", normalize=not SCALED[name], **small).model.scaled is not SCALED[name]  # fmt: skip
+
+
+def test_the_default_is_part_of_the_problems_text():
+    spec = unit_form("DryingDroplet").to_dict()
+    assert spec["normalize"] is True
+    assert CustomPDE.from_dict(spec).normalize is True
+    del spec["normalize"]  # a spec written before the key: unscaled, as it was
+    assert CustomPDE.from_dict(spec).normalize is False
+    assert (
+        heat().normalize is False and heat(normalize=True).build_trainer("feedforward").model.scaled
+    )
+
+
+@pytest.mark.parametrize("flag, scaled", [((), True), (("--normalize",), True), (("--no-normalize",), False)])  # fmt: skip
+def test_the_command_line_follows_the_problems_default(tmp_path, monkeypatch, flag, scaled):
+    import sys
+
+    from pinnrl.training import train as cli
+
+    path = tmp_path / "droplet.yaml"
+    path.write_text(yaml.safe_dump(unit_form("DryingDroplet").to_dict()))
+    seen = {}
+
+    def stop(config_dict, *args, **kwargs):
+        seen["bounds"] = config_dict["model"].get("input_bounds")
+        raise SystemExit(0)
+
+    monkeypatch.setattr(cli, "run_training", stop)
+    monkeypatch.setattr(sys, "argv", ["pinnrl-train", "--pde-file", str(path), "--arch", "feedforward", "--epochs", "1", *flag])  # fmt: skip
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert (seen["bounds"] is not None) is scaled

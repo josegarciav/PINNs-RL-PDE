@@ -588,10 +588,13 @@ def main():
     )
     parser.add_argument(
         "--normalize",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "Non-dimensionalize the network: inputs mapped from the domain to [-1, 1], "
-            "outputs scaled by the 'scales' of a --pde-file spec, loss terms in those units."
+            "outputs scaled by the 'scales' of a --pde-file spec, loss terms in those units. "
+            "Default: the spec's 'normalize' (on for the network forms of pinnrl.process "
+            "where experiment D17 found it more accurate), else off."
         ),
     )
     parser.add_argument(
@@ -861,6 +864,9 @@ def main():
             "use_defaults": True,
             "mode": args.mode,
         }
+    normalize = args.normalize
+    if normalize is None:  # neither --normalize nor --no-normalize: the problem's own default
+        normalize = bool((custom_spec or {}).get("normalize", False))
     config_dict = build_config_dict(
         yaml_config,
         args.pde,
@@ -869,7 +875,7 @@ def main():
         args.epochs,
         dataset=dataset_block,
         custom=custom_spec,
-        normalize=args.normalize,
+        normalize=normalize,
         conditions=args.conditions,
     )
     config_dict["device"] = str(device)

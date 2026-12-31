@@ -41,7 +41,7 @@ Unset options come from the packaged `config.yaml`: its `training` block, the ch
 | Optimizer | `--optimizer` (`adam`, `lbfgs`, `adam_lbfgs`, `lm`, `filter`), `--lr-scheduler` (`cosine`, `reduce_lr`), `--weight-decay`, `--gradient-clipping`, `--early-stopping` (`on`, `off`) |
 | Loss | `--adaptive-weights` (`off`, `lrw`, `rbw`), `--loss-function` (`mse`, `mae`, `huber`), `--huber-delta` |
 | Mode | `--mode` (`forward`, `inverse`, `data_only`, `data_augmented`) |
-| Engine | `--derivatives` (`auto`, `autograd`; `native` is an old alias of `auto`), `--normalize`, `--conditions` (`loss`, `built_in`) |
+| Engine | `--derivatives` (`auto`, `autograd`; `native` is an old alias of `auto`), `--normalize` / `--no-normalize`, `--conditions` (`loss`, `built_in`) |
 | Inverse | `--identify NAME` (repeatable), `--initial-guess NAME=VALUE`, `--obs-path file.npz`, `--obs-points`, `--obs-noise` |
 | Datasets | `--dataset NAME`, `--dataset-split`, `--dataset-traj`, `--dataset-points`, `--dataset-steps`, `--dataset-seed`, `--dataset-base` |
 
@@ -255,7 +255,7 @@ In the prototype (experiment D10, 180 s on one core, three seeds) the filter end
 | Option | Flag | Default | Meaning |
 |---|---|---|---|
 | `derivatives` | `--derivatives` | `auto` | `auto` takes the residual's derivatives from the compiled engine (the C++ kernel `pinnrl.native`, see [The native engine](engine.md)) where it applies and from autograd elsewhere; `autograd` switches the engine off |
-| `normalize` | `--normalize` | off | Network inputs mapped from the domain to $[-1, 1]$, outputs scaled by the `scales` of the equation's spec, loss terms in those units |
+| `normalize` | `--normalize`, `--no-normalize` | the problem's `normalize`: on for three network forms of `pinnrl.process` ([D17](process_twins.md)), else off | Network inputs mapped from the domain to $[-1, 1]$, outputs scaled by the `scales` of the equation's spec, loss terms in those units |
 | `conditions` | `--conditions` | `loss` | `built_in` puts the initial and boundary data into the network's output, below; `loss` keeps them as terms of the loss |
 
 **Where `normalize` helps with `lm`** (experiment D14: the 29 catalog problems with an exact solution, three seeds, 50 steps)

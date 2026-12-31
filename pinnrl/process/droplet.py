@@ -332,4 +332,5 @@ class DryingDroplet:
             },
             sensors=sensors,
             name=name,
+            normalize=True,  # experiment D17: scaled, the error is 0.03 to 0.04 times the unscaled one
         )

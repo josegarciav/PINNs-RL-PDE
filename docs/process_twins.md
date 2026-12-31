@@ -23,10 +23,19 @@ Each class has two faces:
 - `reference`: the reference solver, an ODE integrator or the **method of lines** (space derivatives replaced by differences on a grid, which leaves ODEs in time).
 - `custom_pde()`: the same equations with their inputs, scales and sensors, for the PINN.
 
-Train a network form with scaled inputs and outputs, `pde.build_trainer(normalize=True)`:
+The network forms of the evaporator, the spray dryer and the droplet train with scaled inputs and outputs by default (`normalize=True` in the form; `build_trainer(normalize=False)` or `--no-normalize` turns it off). The counter-current dryer's form does not.
 
-- **Why**: its fields are in physical units, a temperature near 350 K next to a moisture ratio near 1.
-- **Measured** (the five optimizers on the four forms, short runs of a 2 × 16 network): with scaling the loss falls on all 20 pairs, on two seeds. Without it, it ends above the untrained network's on 3 of the 20 and does not move on 1 (one seed).
+- **Why**: the fields are in physical units, a temperature near 350 K next to a moisture ratio near 1.
+- **Measured** (experiment [D17](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D17_unit_scaling), its rule written before its 96 runs): Adam, L-BFGS, `lm` and the filter on a 3 × 32 network, three seeds; the error against the unit's own solver.
+
+| Form | Error scaled over unscaled (geometric mean) | Scaled better in | Default |
+|---|---|---|---|
+| Falling-film evaporator | 0.03 | 12 of 12 | scaled |
+| Spray dryer | 0.04 | 12 of 12 | scaled |
+| Drying droplet | 0.03 | 11 of 12 | scaled |
+| Counter-current dryer | 0.53 | 6 of 12 | unscaled |
+
+- **The counter-current dryer**: scaled, `lm` and the filter end at 0.01 to 0.65 times the unscaled error; Adam's loss ends not a number on all three seeds, and L-BFGS's does with and without scaling. With `lm` or `filter`, pass `normalize=True`.
 
 ### The falling-film evaporator
 

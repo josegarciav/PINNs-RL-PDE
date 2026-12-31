@@ -453,4 +453,5 @@ class FallingFilmEvaporator:
             scales={"W": (W_scale, 0.2 * W_scale), "X": (X_scale, 0.5 * X_scale)},
             sensors=sensors,
             name=name,
+            normalize=True,  # experiment D17: scaled, the error is 0.03 to 0.04 times the unscaled one
         )

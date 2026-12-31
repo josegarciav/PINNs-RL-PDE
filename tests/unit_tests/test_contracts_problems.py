@@ -346,7 +346,8 @@ def test_the_form_of_a_unit_can_be_written_as_text(name):
 def test_the_scaled_form_of_a_unit_trains_with_every_optimizer(name, optimizer):
     """With ``normalize=True``: the fields are in physical units (kelvin next to a mass ratio).
 
-    Without it a short run does not always lower the loss (open on the roadmap, first hour).
+    Without it a short run does not always lower the loss; three forms are scaled by default
+    since experiment D17, and the counter-current dryer's is not.
     """
     _seed(0)
     _, pde = _form(name)

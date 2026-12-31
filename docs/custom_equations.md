@@ -367,7 +367,7 @@ $$
 - $u_0$, $s$: the **offset** and **scale** of a field, from `scales` (a scale, or an `(offset, scale)` pair).
 
 1. Give each field its magnitude with `scales`.
-2. Pass `normalize=True` to `build_trainer` (`--normalize` on the command line).
+2. Pass `normalize=True` to `build_trainer` (`--normalize` on the command line), or give the problem `normalize=True` to make it its default (`--no-normalize` turns it off).
 
 The loss terms are taken in those units too:
 
