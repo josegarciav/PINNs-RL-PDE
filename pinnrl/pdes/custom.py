@@ -524,9 +524,7 @@ class CustomPDE(PDEBase):
                     "give one equation per field"
                 )
             symbols = self.fields + self._unknown_names
-            self._equations = [
-                compile_expression(t, symbols, self.coordinates, self.parameters) for t in texts
-            ]
+            self._equations = [compile_expression(t, symbols, self.coordinates) for t in texts]
             self._needed = {p for e in self._equations for p in e.parameters}
         self._ic = self._compile_map(initial_condition, "initial_condition", with_time=False)
         self._ic_fn = initial_condition if callable(initial_condition) else None
@@ -628,7 +626,7 @@ class CustomPDE(PDEBase):
         assert texts is not None  # only a None spec maps to None
         compiled = {}
         for field, text in texts.items():
-            expr = compile_expression(text, (), coords, self.parameters)
+            expr = compile_expression(text, (), coords)
             if expr.parameters and set(expr.parameters) & set(self.fields):
                 raise ValueError(f"{what} for {field!r} must not depend on the fields: {text!r}")
             for uname in set(expr.parameters) & set(self._unknown_names):
@@ -1249,9 +1247,7 @@ class CustomPDE(PDEBase):
         sensitivity analysis uses to differentiate through the expression.
         """
         if text not in self._observables:
-            expr = compile_expression(
-                text, self.fields + self._unknown_names, self.coordinates, self.parameters
-            )
+            expr = compile_expression(text, self.fields + self._unknown_names, self.coordinates)
             unknown = set(expr.parameters) - set(self.parameters) - set(self.inputs)
             if unknown:
                 raise ValueError(f"expression {text!r} uses unknown names {sorted(unknown)}")
@@ -1347,7 +1343,7 @@ class CustomPDE(PDEBase):
         if not isinstance(value, str):
             return torch.full_like(t, float(value))
         if value not in self._bc_expressions:
-            expr = compile_expression(value, (), self.coordinates, self.parameters)
+            expr = compile_expression(value, (), self.coordinates)
             unknown = set(expr.parameters) - set(self.parameters) - set(self.inputs)
             if unknown:
                 raise ValueError(

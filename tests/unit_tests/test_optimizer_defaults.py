@@ -167,7 +167,7 @@ def test_the_command_line_sizes_a_least_squares_run_the_same_way():
     assert own == {"training": {"optimizer": "lm", "batch_size": 64}}
 
 
-def test_the_command_line_chooses_an_architecture_when_none_is_named(monkeypatch, capsys):
+def test_the_command_line_chooses_an_architecture_when_none_is_named(monkeypatch):
     with open(DEFAULT_CONFIG_PATH) as f:
         config = yaml.safe_load(f)
     assert choose_architecture(config, "heat") == "fourier"  # the problem's own

@@ -76,7 +76,7 @@ def test_compile_failure_on_linux_points_at_openblas(fresh_loader, monkeypatch):
     monkeypatch.setattr(
         native.subprocess,
         "run",
-        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="cblas.h missing"),
+        lambda cmd, **_: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="cblas.h missing"),
     )
     assert native._load_library("jets") is None
     assert "libopenblas-dev" in native._ERRORS["jets"]

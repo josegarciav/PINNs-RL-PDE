@@ -22,6 +22,7 @@ def test_linear_scalar_filter_matches_the_closed_form_kalman_recursion():
         P = (1 - K) * P
         np.testing.assert_allclose(res.filtered[k, 0], x, rtol=1e-8)
         np.testing.assert_allclose(res.filtered_cov[k, 0, 0], P, rtol=1e-8)
+    assert res.time_s > 0.0  # the run's wall time
     # With no process noise the smoother is the final estimate everywhere.
     np.testing.assert_allclose(res.smoothed[:, 0], res.filtered[-1, 0], rtol=1e-6)
 

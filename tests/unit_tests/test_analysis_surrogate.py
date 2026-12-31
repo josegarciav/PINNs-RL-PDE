@@ -44,6 +44,7 @@ def test_surrogate_sensitivity_matches_the_closed_form(trained_heat):
     approx = result.jacobian[:, 0, 0]
     assert result.jacobian.shape == (48, 1, 1)
     assert result.cg_residuals[0] < 0.5  # the damped Hessian is ill-conditioned; J is checked
+    assert 0.0 < result.physics_loss < 1e-2  # the loss at the trained weights, where H was taken
     rel = (approx - exact).norm() / exact.norm()
     corr = torch.corrcoef(torch.stack([approx, exact]))[0, 1]
     assert corr > 0.95, corr

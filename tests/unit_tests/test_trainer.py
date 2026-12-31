@@ -247,7 +247,6 @@ def test_update_scheduler_reduce_lr():
     """_update_scheduler works for ReduceLROnPlateau."""
     config = _make_config(scheduler_type="reduce_lr")
     trainer = _make_trainer(config=config)
-    trainer.train_loss = 1.0
     trainer._update_scheduler(val_loss=0.5)
 
 

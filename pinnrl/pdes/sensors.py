@@ -360,7 +360,7 @@ class IntegralSensor(Sensor):
         if self.weight_expression is not None:
             if self._weight_compiled is None:
                 self._weight_compiled = compile_expression(
-                    self.weight_expression, (), self._pde.spatial_coordinates, self._pde.parameters
+                    self.weight_expression, (), self._pde.spatial_coordinates
                 )
             inputs: dict[str, Any] = dict(self._pde.parameters)
             for i, c in enumerate(self._pde.spatial_coordinates):

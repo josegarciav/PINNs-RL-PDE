@@ -14,18 +14,6 @@ from pinnrl.config import Config, ModelConfig
 from pinnrl.neural_networks import PINNModel
 from tests.unit_tests.test_utils import create_pde_from_config
 
-ALL_PDES = [
-    "heat",
-    "wave",
-    "burgers",
-    "convection",
-    "kdv",
-    "allen_cahn",
-    "cahn_hilliard",
-    "black_scholes",
-    "pendulum",
-]
-
 
 def _make_fno_config(input_dim=2, output_dim=1, hidden_dim=32, num_blocks=2, modes=8):
     """Build a minimal Config for FNO."""

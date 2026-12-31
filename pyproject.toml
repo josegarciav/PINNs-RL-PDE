@@ -58,6 +58,7 @@ dev = [
     "pre-commit>=3.4.0",
     "twine>=5.0.0",
     "pyarrow>=15.0",  # the historian's Parquet export, so its test runs
+    "vulture>=2.11",  # the dead-code scan (roadmap T7)
 ]
 # Kept so `pip install 'pinnrl[viz]'` keeps working; the dashboard now ships in the core install.
 viz = []
@@ -114,6 +115,7 @@ dev = [
     "pre-commit>=3.4.0",
     "pyarrow>=15.0",
     "pinnrl",
+    "vulture>=2.11",
 ]
 
 [tool.pytest.ini_options]
@@ -149,6 +151,12 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]
 "experiments/**" = ["D"]
+"scripts/dead_code_whitelist.py" = ["B018", "F821"]  # bare names, read by vulture and never run
+
+[tool.vulture]  # the dead-code scan (roadmap T7): `uv run vulture`
+paths = ["pinnrl", "tests", "scripts/dead_code_whitelist.py"]
+min_confidence = 60  # everything it reports
+ignore_decorators = ["@app.callback"]  # Dash calls the dashboard's callbacks
 
 [tool.ruff.lint.isort]
 known-first-party = ["pinnrl"]

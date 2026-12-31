@@ -14,10 +14,11 @@ uv run pre-commit install       # ruff (lint + format), and output stripping for
 ## Checks (the same ones CI runs)
 
 ```bash
-uv run pytest                                   # the full suite, about 30 s on a laptop
+uv run pytest                                   # the full suite: 6 min on CI, about 10 on a laptop
 uv run pytest --cov=pinnrl --cov-fail-under=90  # coverage gate: the whole package, the dashboard included
 uv run ruff format --check . && uv run ruff check .
 uv run mypy                                     # type check of the package (config in pyproject.toml)
+uv run vulture                                  # dead code; a name used only by a framework goes in scripts/dead_code_whitelist.py
 uv run mkdocs build --strict                    # docs, including the API reference
 scripts/verify_release.sh 3.12                  # clean wheel: entry points, doc snippets, every notebook
 ```

@@ -29,13 +29,6 @@ from pinnrl.config import (
 # ---------------------------------------------------------------------------
 
 
-def _write_yaml(path: str, data: dict) -> str:
-    """Write a dict as YAML to *path* and return the path."""
-    with open(path, "w") as f:
-        yaml.dump(data, f)
-    return path
-
-
 def _minimal_config_dict() -> dict:
     """Return a minimal valid config dict that will pass validation."""
     return {

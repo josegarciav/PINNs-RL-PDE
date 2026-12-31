@@ -15,27 +15,6 @@ from pinnrl.config import Config, ModelConfig
 from pinnrl.neural_networks import PINNModel
 from tests.unit_tests.test_utils import create_pde_from_config
 
-PDE_TYPES = [
-    "heat",
-    "wave",
-    "burgers",
-    "kdv",
-    "convection",
-    "allen_cahn",
-    "cahn_hilliard",
-    "black_scholes",
-    "pendulum",
-]
-
-ARCH_TYPES = [
-    "feedforward",
-    "resnet",
-    "siren",
-    "fourier",
-    "attention",
-    "autoencoder",
-]
-
 
 def _make_config(input_dim=2, output_dim=1, architecture="feedforward", device=None):
     """Build a minimal Config for a given architecture with small dimensions for speed."""

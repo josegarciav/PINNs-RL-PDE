@@ -148,7 +148,7 @@ def _serve_nothing(monkeypatch):
     from werkzeug.serving import BaseWSGIServer
 
     served = []
-    monkeypatch.setattr(BaseWSGIServer, "serve_forever", lambda self, *a, **kw: served.append(self))
+    monkeypatch.setattr(BaseWSGIServer, "serve_forever", lambda self, *_, **__: served.append(self))
     return served
 
 
@@ -196,7 +196,7 @@ def test_dashboard_launch_passes_the_dataset_steps(monkeypatch, tmp_path):
 
     launched = []
     monkeypatch.setattr(dashboard, "RESULTS_DIR", str(tmp_path))
-    monkeypatch.setattr(dashboard.subprocess, "Popen", lambda cmd, **kw: launched.append(cmd))
+    monkeypatch.setattr(dashboard.subprocess, "Popen", lambda cmd, **_: launched.append(cmd))
     args = dict.fromkeys(inspect.signature(dashboard.launch_trainer).parameters)
     args.update(
         n_clicks=1,

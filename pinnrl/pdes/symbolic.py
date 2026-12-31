@@ -216,9 +216,9 @@ def compile_expression(
         fields: Field (output) names.
         coordinates: Coordinate (input) names, including ``"t"`` when the
             problem is time dependent.
-        known_parameters: Parameter names the caller can supply; any other
-            free name is still accepted and reported in ``parameters`` so the
-            caller can raise a precise error.
+        known_parameters: Not used: every other free name is accepted and
+            reported in ``parameters``, so the caller can raise a precise error.
+            Kept so that calls passing it keep working.
 
     Raises:
         ValueError: If the text does not parse or uses an unknown function.

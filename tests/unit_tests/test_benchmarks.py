@@ -48,7 +48,7 @@ class TestCLI:
         assert ns.cmd == "fdm"
         assert ns.pde == "heat"
 
-    def test_fdm_subcommand_writes_csv(self, tmp_path: Path, capsys):
+    def test_fdm_subcommand_writes_csv(self, tmp_path: Path):
         csv_path = tmp_path / "out.csv"
         rc = main(["fdm", "--pde", "heat", "--nx", "51", "--nt", "1001", "--csv", str(csv_path)])
         assert rc == 0
@@ -58,7 +58,7 @@ class TestCLI:
         assert rows[0] == ["pde", "params", "nx", "nt", "rel_l2_error", "max_error", "wall_time_s"]
         assert rows[1][0] == "heat"
 
-    def test_sampling_subcommand_writes_outputs(self, tmp_path: Path, capsys):
+    def test_sampling_subcommand_writes_outputs(self, tmp_path: Path):
         out = tmp_path / "study"
         rc = main(
             [

@@ -26,7 +26,7 @@ import yaml
 import pinnrl.dashboard as dashboard
 from pinnrl import CustomPDE
 from pinnrl.pdes.catalog import from_catalog
-from pinnrl.plots import field_slice, plot_solution_comparison
+from pinnrl.plots import field_slice, plot_solution_comparison, solution_grid
 from pinnrl.process import FallingFilmEvaporator, Historian, write_demo_export
 from pinnrl.training import train
 from pinnrl.training.train import load_run
@@ -473,6 +473,18 @@ def test_a_slice_of_the_exact_solution_is_the_exact_solution(key):
     t = torch.tensor([[point.get("t", 0.0)]], dtype=torch.float32)
     wanted = pde.exact_solution(x, t).reshape(-1).numpy()
     np.testing.assert_allclose(piece.predicted[(slice(None), *index)], wanted, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("key, t, shape", [("kdv_soliton", None, (5, 5)), ("kdv_soliton", 0.3, (5, 1)), ("reaction_diffusion_pair", None, (5, 5)), ("heat_2d", 0.3, (5, 5)), ("poisson_4d", None, (5, 5))])  # fmt: skip
+def test_the_older_grid_gives_the_first_field_of_the_exact_solution(key, t, shape):
+    """``solution_grid``, kept beside ``field_slice``: an (x, t) grid in one space axis, else (x1, x2)."""
+    pde = from_catalog(key)
+    A, B, predicted, exact = solution_grid(_Exact(pde), pde, 5, t=t)
+    assert A.shape == B.shape == predicted.shape == exact.shape == shape
+    np.testing.assert_allclose(predicted, exact, atol=1e-6)
+    piece = field_slice(_Exact(pde), pde, 5, t=t if t is not None else float(pde.time_domain[0]))
+    if pde.dimension > 1 or t is None:  # the same slice (a 1-D time is a line here, (x, t) there)
+        np.testing.assert_allclose(predicted.reshape(-1), piece.predicted[0].reshape(-1), atol=1e-6)
 
 
 def test_a_shipped_ode_is_a_line_over_time():

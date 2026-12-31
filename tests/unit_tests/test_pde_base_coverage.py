@@ -280,9 +280,8 @@ def test_generate_collocation_unknown_strategy():
 
 
 def test_generate_collocation_adaptive_no_agent():
-    """Adaptive strategy without rl_agent falls back to uniform."""
+    """Adaptive strategy without a sampler falls back to uniform."""
     pde = _make_heat_pde()
-    pde.rl_agent = None
     x, t = pde.generate_collocation_points(100, strategy="adaptive")
     assert x.shape[1] == 1
 
