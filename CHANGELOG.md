@@ -21,6 +21,7 @@ This is the terse list of changes per release. What each release set out to do a
 
 ### Fixed
 - **Runs written by v0.4.0 and v0.5.0 did not reload.** `load_run` failed with `Missing key(s) in state_dict: "_out_scale", "_out_offset"`: those buffers came with output scaling in v0.6.0. A network without scaling now takes weights without them (its scaling is the identity) and gives the outputs those releases gave; a network with scaling still needs them.
+- **The step compiled per equation gave gradients that were not a number for a power with a parameter as its exponent** (roadmap, first hour, item 17). SymPy writes the derivative of `b**n`, with `n` a symbol, as `n*b**n/b`, which is 0/0 where `b = 0`; autograd gives `n*b**(n-1)`, which is 0 there for `n > 1`. The counter-current dryer's drying rate raises `max(X - Xeq, 0)` to the power `ncdc = 1.5`, a parameter, so its training went to a loss that was not a number at step 32, where the compiled step takes over (Adam scaled, L-BFGS raw and scaled in experiment D17). Such a power is now differentiated as `n*b**(n-1)`; on the dryer the compiled step and autograd end 300 Adam steps at the same loss (56.20 and 56.21). A test equation with such powers is in `test_native_specialize.py`.
 
 ---
 

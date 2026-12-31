@@ -5,7 +5,8 @@
 
 - ``custom.py`` keeps the compiled step's state in ``self.__dict__`` and reads it with ``.get``.
 - ``copy.deepcopy`` passes ``memo`` to ``__deepcopy__``.
-- SymPy's printer calls ``_print_<Class>`` for each node of an expression.
+- SymPy's printer calls ``_print_<Class>`` for each node of an expression, and SymPy calls
+  ``fdiff`` to differentiate a function of its own (``_Power`` in ``native/specialize.py``).
 - ``torch.nn.Module.__repr__`` calls ``extra_repr``.
 - pytest reads a module's ``pytestmark``.
 - ``compile_expression`` accepts ``known_parameters`` and ignores it, so that calls passing it
@@ -18,6 +19,7 @@ _._step_calls
 _._step_lib
 memo
 _._print_sign
+_.fdiff
 _.extra_repr
 pytestmark
 known_parameters

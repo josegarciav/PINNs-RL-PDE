@@ -3,6 +3,8 @@
 usage:
     python run.py train SEED [UNIT ...]   every optimizer, scaled and not, on every unit (or those named)
     python run.py table                   the result and the rule's verdict
+    python run.py addendum SEED           the counter-current dryer again, after item 17's fix
+    python run.py addendum-table          the addendum's result and the same rule's verdict
 
 Found by the contract tests (2026-12-13, roadmap first hour, item 14): the forms of
 ``pinnrl.process`` are in physical units, kelvin next to a mass ratio. In a short run of a
@@ -39,6 +41,18 @@ The rule, written before any of these runs was made. For each unit on its own:
 
 Limit, known beforehand: one small network and short runs; the packaged Adam network
 (Fourier features, 1.3 million weights) is not tried.
+
+Addendum, written 2027-01-01 before any of its runs (roadmap first hour, item 17). The
+counter-current dryer's losses that were not a number (Adam scaled, L-BFGS raw and scaled) came
+from the step compiled per equation, not from the scaling: SymPy wrote the derivative of
+``max(X - Xeq, 0)**n``, with ``n`` a parameter, as ``n*b**n/b``, which is 0/0 below ``Xeq``.
+Autograd gives 0 there. The rows above are kept as run; the verdict above stands for the
+package it measured.
+- ``addendum SEED`` trains the counter-current dryer's 24 runs again with the fix, by the same
+  protocol, into ``results/rows_after_17/``. ``addendum-table`` judges them by the same rule.
+- If the rule passes there, the dryer's form becomes scaled by default, as the other three
+  units' forms are. If it does not, the form stays unscaled and item 17 is closed with these
+  numbers.
 """
 
 from __future__ import annotations
@@ -67,6 +81,7 @@ from pinnrl.process import (  # noqa: E402
 
 HERE = Path(__file__).parent
 ROWS = HERE / "results" / "rows"
+ADDENDUM_ROWS = HERE / "results" / "rows_after_17"
 HORIZON = 60.0
 STEPS = {"adam": 2000, "lbfgs": 200, "lm": 100, "filter": 300}
 UNITS = ("CounterCurrentDryer", "DryingDroplet", "FallingFilmEvaporator", "SprayDryer")
@@ -161,10 +176,10 @@ def train(seed: int, units) -> None:
                       f"  error {row['error']:.2e}  {row['seconds']:.0f} s" + ("  FAILED" if "failed" in row else ""), flush=True)  # fmt: skip
 
 
-def table() -> None:
+def table(units=UNITS) -> None:
     rows = {p.stem: json.loads(p.read_text()) for p in ROWS.glob("*.json")} if ROWS.exists() else {}
-    print(f"{len(rows)} runs of {len(UNITS) * len(STEPS) * len(SEEDS) * 2}")
-    for unit in UNITS:
+    print(f"{len(rows)} runs of {len(units) * len(STEPS) * len(SEEDS) * 2}")
+    for unit in units:
         print(f"\n{unit}")
         print(f"  {'optimizer':8s} {'seed':>4s} {'raw':>9s} {'scaled':>9s} {'ratio':>7s}")
         ratios = []
@@ -202,6 +217,12 @@ if __name__ == "__main__":
         train(int(sys.argv[2]), sys.argv[3:] or UNITS)
     elif len(sys.argv) == 2 and sys.argv[1] == "table":
         table()
+    elif len(sys.argv) == 3 and sys.argv[1] == "addendum":
+        ROWS = ADDENDUM_ROWS
+        train(int(sys.argv[2]), ("CounterCurrentDryer",))
+    elif len(sys.argv) == 2 and sys.argv[1] == "addendum-table":
+        ROWS = ADDENDUM_ROWS
+        table(("CounterCurrentDryer",))
     else:
         print(__doc__)
         sys.exit(1)

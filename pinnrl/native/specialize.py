@@ -291,6 +291,7 @@ class _Printer(C99CodePrinter):
 
     def __init__(self):
         super().__init__(settings={"type_aliases": {real: float32}, "strict": True})
+        self.known_functions = {**self.known_functions, "_Power": "powf"}
 
     def _print_Pow(self, expr):
         base, exponent = expr.as_base_exp()
@@ -300,12 +301,28 @@ class _Printer(C99CodePrinter):
         return super()._print_Pow(expr)
 
 
+class _Power(sympy.Function):
+    """``b**e`` for an exponent that is not a number (a parameter of the problem).
+
+    SymPy differentiates ``b**e`` with a symbolic ``e`` as ``e*b**e/b``, which is 0/0 where
+    ``b = 0`` (``max(X - Xeq, 0)**n`` below ``Xeq``, a drying closure). This keeps
+    ``e*b**(e - 1)``, the derivative autograd takes. Printed as ``powf``.
+    """
+
+    def fdiff(self, argindex=1):
+        base, exponent = self.args
+        if argindex == 1:
+            return exponent * _Power(base, exponent - 1)
+        return _Power(base, exponent) * sympy.log(base)
+
+
 def _with_c_forms(expr: sympy.Expr) -> sympy.Expr:
-    """``relu`` and ``sigmoid`` by functions SymPy differentiates and prints as C."""
+    """``relu``, ``sigmoid`` and powers with a symbolic exponent by forms SymPy differentiates and prints as C."""
     from pinnrl.pdes.symbolic import _SYMPY_FUNCTIONS
 
     expr = expr.replace(_SYMPY_FUNCTIONS["relu"], lambda a: sympy.Max(a, 0))
-    return expr.replace(_SYMPY_FUNCTIONS["sigmoid"], lambda a: 1 / (1 + sympy.exp(-a)))
+    expr = expr.replace(_SYMPY_FUNCTIONS["sigmoid"], lambda a: 1 / (1 + sympy.exp(-a)))
+    return expr.replace(lambda e: e.is_Pow and not e.exp.is_number, lambda e: _Power(e.base, e.exp))
 
 
 def _without_deltas(expr: sympy.Expr) -> sympy.Expr:

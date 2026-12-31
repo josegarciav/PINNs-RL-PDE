@@ -58,6 +58,15 @@ PROBLEMS = {
         initial_condition="sin(2*pi*x)",
         boundary_conditions=ZERO,
     ),
+    # a power whose exponent is a parameter, of a base that is zero on about half the points:
+    # SymPy writes its derivative as n*b**n/b, 0/0 there (the counter-current dryer's closure)
+    "parameter_power": lambda: CustomPDE(
+        "u_t - 0.1*u_xx + k*max(u - a, 0)^n + (1 + u^2)^m",
+        domain=DOMAIN,
+        parameters={"k": 2.0, "a": 0.0, "n": 1.5, "m": 0.5},
+        initial_condition="sin(2*pi*x)",
+        boundary_conditions=ZERO,
+    ),
 }
 
 
