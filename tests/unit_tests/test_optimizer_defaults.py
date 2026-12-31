@@ -5,6 +5,8 @@
   the network and the points come from the ``least_squares:`` block of ``config.yaml``.
 - The packaged weight decay and clipping of the gradient bias an identified parameter, so
   an inverse run takes the ``inverse_training:`` block: neither.
+- Adam starts each network at the rate experiment D16 confirmed for it (the
+  ``adam_learning_rate:`` block); a network without one keeps the packaged rate.
 
 Both apply wherever the caller names nothing else.
 """
@@ -16,7 +18,14 @@ import torch
 import yaml
 
 from pinnrl import CustomPDE
-from pinnrl.config import DEFAULT_CONFIG_PATH, MODEL_KEYS, TRAINING_KEYS, device_for
+from pinnrl.config import (
+    ARCHITECTURES,
+    DEFAULT_CONFIG_PATH,
+    MODEL_KEYS,
+    TRAINING_KEYS,
+    device_for,
+    set_adam_rate,
+)
 from pinnrl.pdes.catalog import from_catalog
 from pinnrl.training.train import (
     choose_architecture,
@@ -280,6 +289,57 @@ def test_the_command_line_relaxes_an_inverse_run_the_same_way():
 
 def test_the_inverse_block_holds_only_what_is_documented():
     assert packaged()["inverse_training"] == {"weight_decay": 0.0, "gradient_clipping": 0.0}
+
+
+# ------------------------------------------------------------------ Adam's rate per network (D16)
+def test_adam_starts_each_network_at_its_measured_rate():
+    rates = packaged()["adam_learning_rate"]
+    default = packaged()["training"]["optimizer_config"]["learning_rate"]
+    for name in ARCHITECTURES:
+        trainer = heat().build_trainer(name)
+        assert trainer.config.training.learning_rate == rates.get(name, default), name
+        assert trainer.optimizer.param_groups[0]["initial_lr"] == rates.get(name, default), name
+
+
+@pytest.mark.parametrize(
+    "named", [{"learning_rate": 1e-3}, {"optimizer_config": {"learning_rate": 1e-3}}]
+)
+def test_a_rate_the_call_names_is_kept(named):
+    assert heat().build_trainer("feedforward", **named).config.training.learning_rate == 1e-3
+
+
+@pytest.mark.parametrize("optimizer", ["lbfgs", "adam_lbfgs", "lm"])
+def test_the_measured_rates_are_for_adam_alone(optimizer):
+    trainer = heat().build_trainer("feedforward", optimizer=optimizer)
+    assert trainer.config.training.learning_rate == packaged()["training"]["optimizer_config"]["learning_rate"]  # fmt: skip
+
+
+def test_a_config_file_without_the_rates_keeps_its_own(tmp_path):
+    own = packaged()
+    del own["adam_learning_rate"]
+    own["training"]["optimizer_config"]["learning_rate"] = 3e-3
+    path = tmp_path / "own.yaml"
+    path.write_text(yaml.safe_dump(own))
+    trainer = heat().build_trainer("feedforward", config_path=str(path))
+    assert trainer.config.training.learning_rate == 3e-3
+
+
+def test_the_command_line_takes_the_same_rates():
+    config = packaged()
+    set_adam_rate(config, config["training"], "feedforward", named=False)
+    assert config["training"]["optimizer_config"]["learning_rate"] == packaged()["adam_learning_rate"]["feedforward"]  # fmt: skip
+    for name, named, optimizer in (("feedforward", True, "adam"), ("feedforward", False, "lbfgs"), ("siren", False, "adam")):  # fmt: skip
+        config = packaged()
+        config["training"]["optimizer"] = optimizer
+        set_adam_rate(config, config["training"], name, named=named)  # --lr given, L-BFGS, no entry
+        assert config["training"] == {**packaged()["training"], "optimizer": optimizer}
+
+
+def test_the_rates_are_for_packaged_networks_and_leave_siren_out():
+    rates = packaged()["adam_learning_rate"]
+    assert set(rates) <= set(ARCHITECTURES)
+    assert all(0 < float(rate) < 1 for rate in rates.values())
+    assert "siren" not in rates  # D16: no rate passed its rule; the contract test keeps it open
 
 
 # ------------------------------------------------------------------ what a run says at its end

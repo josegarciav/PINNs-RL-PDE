@@ -58,7 +58,7 @@ print(f"measured: {fit.relative_error:.2e}, trusted: {fit.trusted}")
 - **`error_fit`**: solves the equation for the network's error, by least squares. See [Training](training.md#measuring-the-error-without-the-exact-solution).
 - **`trusted`**: whether the measurement passed its own checks. When it is `False`, do not use the number.
 
-Adam on the packaged Fourier-feature network is the other route: `pde.build_trainer(num_epochs=3000)` and `trainer.train()`. It reports each epoch, validates, stops early and writes checkpoints; on this problem it is slower and ends near 1 %. [Training](training.md) compares the optimizers.
+Adam on the packaged Fourier-feature network is the other route: `pde.build_trainer(num_epochs=3000)` and `trainer.train()`. It reports each epoch, validates, stops early and writes checkpoints. On this problem it is slower and less accurate: one run (seed 0) stopped early at epoch 611 with an error of 5 %. [Training](training.md) compares the optimizers.
 
 See [Custom equations](custom_equations.md) for systems, ODEs, callables and the YAML form.
 

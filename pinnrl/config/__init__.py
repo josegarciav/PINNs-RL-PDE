@@ -133,6 +133,31 @@ def unknown_names(what: str, given: Iterable[Any], known: Iterable[str]) -> str:
 #: The optimizers :class:`~pinnrl.training.PDETrainer` runs (``training.optimizer``).
 OPTIMIZERS = ("adam", "lbfgs", "adam_lbfgs", "lm", "filter")
 
+
+def set_adam_rate(
+    defaults: Mapping[str, Any], training: dict, architecture: str | None, named: bool
+) -> None:
+    """Set Adam's starting rate for ``architecture`` from the ``adam_learning_rate:`` block.
+
+    The block of ``config.yaml`` holds the networks for which experiment D16 found a
+    better starting rate than ``training.optimizer_config.learning_rate``. Nothing changes
+    when the caller ``named`` a rate, when ``training["optimizer"]`` is not Adam (the
+    rates were measured with Adam alone), or when ``defaults`` has no such block (a config
+    file of your own without it keeps its own rate for every network).
+
+    Args:
+        defaults: The whole config, as read from the YAML file.
+        training: Its ``training:`` block, changed in place.
+        architecture: The network's name in the ``architectures:`` block.
+        named: Whether the caller gave a learning rate.
+    """
+    if named or training.get("optimizer", "adam") != "adam":
+        return
+    rate = (defaults.get("adam_learning_rate") or {}).get(architecture)
+    if rate is not None:
+        training.setdefault("optimizer_config", {})["learning_rate"] = float(rate)
+
+
 #: The ways of choosing the residual points (``training.collocation_distribution``).
 SAMPLERS = ("uniform", "stratified", "residual_based", "adaptive")
 

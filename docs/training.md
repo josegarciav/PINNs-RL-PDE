@@ -82,7 +82,7 @@ Defaults are the values of the `training` block of the packaged `config.yaml`. T
 |---|---|---|---|
 | `optimizer` | `--optimizer` | `adam` | `adam`, `lbfgs`, `adam_lbfgs` (Adam first, then L-BFGS), `lm` (Levenberg–Marquardt) or `filter` (a Kalman filter), both below |
 | `adam_lbfgs_switch_ratio` | none | 0.7 | Fraction of the epochs spent in the Adam phase |
-| `optimizer_config.learning_rate` | `--lr` | 0.005 | Learning rate |
+| `optimizer_config.learning_rate` | `--lr` | 0.005; with Adam, the network's rate in `adam_learning_rate:` (below) | Learning rate |
 | `optimizer_config.weight_decay` | `--weight-decay` | 0.0005; 0 in an inverse run | L2 penalty on the network weights (Adam only) |
 | `gradient_clipping` | `--gradient-clipping` | 1.0; 0 in an inverse run | Largest gradient norm of the network weights; 0 disables it. Not in the file: it is the default of `TrainingConfig` |
 | `lbfgs` | none | `history_size` 50, `max_iter` 20, `line_search_fn` `strong_wolfe`, `tolerance_grad` 1e-7, `tolerance_change` 1e-9 | Passed to `torch.optim.LBFGS` |
@@ -90,6 +90,7 @@ Defaults are the values of the `training` block of the packaged `config.yaml`. T
 | `filter` | none | `prior` 1, `memory` 25, `shortest` 20, `cap` 1e20 | The Kalman filter: the first variance of a weight, the memory, and the cap on a variance |
 | `precision` | none | `auto` | `float32`, `float64`, or `auto`: float64 with `lm` and `filter`, float32 otherwise |
 
+- **Adam's starting rate per network** (`adam_learning_rate:` in `config.yaml`): 2e-4 for `feedforward`, `fourier`, `autoencoder` and `fno`, 1e-3 for `attention`. `siren` and `resnet` keep 0.005. Experiment [D16](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D16_adam_rate) chose them by a rule written before its 210 runs; at 0.005 the loss of every network but the feed-forward one first rose to more than 10 times its start. `build_trainer` and `pinnrl-train` use the block when the optimizer is `adam` and neither the call nor `--lr` names a rate. A config file of your own without the block keeps its own rate.
 - L-BFGS runs without gradient clipping, weight decay or adaptive weights.
 - Parameters of the equation that are being identified never receive weight decay.
 - **L-BFGS safeguard**: a step whose loss is not finite, or more than 10 times the loss before it, is rolled back and the L-BFGS rate is halved. After 3 such steps in a row the trainer returns to Adam.

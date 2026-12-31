@@ -27,6 +27,7 @@ from pinnrl.config import (
     TrainingConfig,
     device_for,
     resolve_device,
+    set_adam_rate,
 )
 from pinnrl.neural_networks import PINNModel
 from pinnrl.pdes.custom import CustomPDE
@@ -832,6 +833,7 @@ def main():
         "num_initial_points": args.initial_points,
     }
     architecture = args.arch or choose_architecture(yaml_config, args.pde, custom_spec)
+    set_adam_rate(yaml_config, yaml_config.setdefault("training", {}), architecture, named=args.lr is not None)  # fmt: skip
     size_for_least_squares(
         yaml_config, architecture, [name for name, value in points.items() if value is not None]
     )

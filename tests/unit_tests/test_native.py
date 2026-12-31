@@ -18,6 +18,7 @@ SETTINGS = dict(
     batch_size=256,
     num_boundary_points=64,
     num_initial_points=64,
+    learning_rate=5e-3,  # these tests compare engines; the rate they were written for, not the default
     weight_decay=0.0,
     gradient_clipping=0.0,
     scheduler_type="constant",

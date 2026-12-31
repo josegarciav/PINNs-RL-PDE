@@ -775,6 +775,7 @@ class CustomPDE(PDEBase):
             Config,
             ModelConfig,
             TrainingConfig,
+            set_adam_rate,
         )
         from pinnrl.neural_networks import PINNModel
         from pinnrl.training.trainer import PDETrainer
@@ -811,6 +812,8 @@ class CustomPDE(PDEBase):
         if architecture is None and not self._architecture_named:
             architecture = squares.get("architecture")
         architecture = architecture or self._architecture
+        named_rate = "learning_rate" in training or "learning_rate" in (training.get("optimizer_config") or {})  # fmt: skip
+        set_adam_rate(defaults, training_cfg, architecture, named=named_rate)
         packaged = dict(defaults.get("architectures", {}).get(architecture, {}))
         if architecture == squares.get("architecture"):
             packaged.update(squares.get("model") or {})

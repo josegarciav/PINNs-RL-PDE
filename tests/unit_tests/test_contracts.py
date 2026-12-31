@@ -159,14 +159,16 @@ def test_periodic_inputs_make_the_output_and_its_slope_periodic(name):
 
 
 #: Open defect, on the roadmap (first hour, item 11): at the packaged Adam rate of 5e-3 the
-#: loss of these two overshoots in the first steps and is not back after twelve (SIREN goes
-#: to 1e24 and stays). The mark is strict: it has to go when the default is fixed.
+#: loss of SIREN overshoots in the first steps and is not back after twelve (it goes to 1e24
+#: and stays). D16 found no rate for it under its rule, so it keeps 5e-3; Fourier features
+#: start at 2e-4 since D16 (``adam_learning_rate:`` in config.yaml). The mark is strict: it
+#: has to go when SIREN's default is fixed.
 OVERSHOOTS = pytest.mark.xfail(strict=True, reason="the packaged Adam rate is too high for it")
 
 
 @pytest.mark.parametrize(
     "name",
-    [pytest.param(n, marks=OVERSHOOTS) if n in ("fourier", "siren") else n for n in ARCHITECTURES],
+    [pytest.param(n, marks=OVERSHOOTS) if n == "siren" else n for n in ARCHITECTURES],
 )
 def test_it_trains_on_a_catalog_problem(name):
     """The user's path: ``build_trainer(name)`` and a few steps give a finite, lower loss."""

@@ -345,6 +345,19 @@ inverse_training:
   weight_decay: 0.0
   gradient_clipping: 0.0
 
+# Adam's starting rate for the networks where experiment D16 found a better one than
+# training.optimizer_config.learning_rate (its rule, written before its runs, and its
+# 210 runs: experiments/D16_adam_rate). CustomPDE.build_trainer and pinnrl-train take it
+# when the optimizer is "adam" and neither the call nor --lr names a rate. A network
+# not listed keeps optimizer_config.learning_rate. Delete the block to use that rate for
+# every network; a config file of your own without it does so.
+adam_learning_rate:
+  feedforward: 2.0e-4
+  fourier: 2.0e-4
+  attention: 1.0e-3
+  autoencoder: 2.0e-4
+  fno: 2.0e-4
+
 # With the optimizers "lm" and "filter", CustomPDE.build_trainer takes these in place of
 # the blocks above wherever the caller names nothing else. Both optimizers solve a dense
 # system in the weights at every step, so the network must be small (3 x 32 is 2,241
