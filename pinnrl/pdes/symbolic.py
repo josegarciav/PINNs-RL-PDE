@@ -44,18 +44,25 @@ def _reduce_pairwise(op, args):
     return out
 
 
-def _tensor_args(fn: Callable) -> Callable:
-    """``fn`` with Python numbers turned into tensors (SymPy prints ``sqrt(2)`` as a call)."""
+class _TensorArgs:
+    """``fn`` with Python numbers turned into tensors (SymPy prints ``sqrt(2)`` as a call).
 
-    def wrapped(*args):
-        return fn(*(a if isinstance(a, torch.Tensor) else torch.tensor(float(a)) for a in args))
+    A class rather than a closure, so that the conversion is a method that runs when an
+    expression is evaluated (mutation testing sees what reaches it).
+    """
 
-    return wrapped
+    def __init__(self, fn: Callable):
+        self.fn = fn
+
+    def __call__(self, *args):
+        return self.fn(
+            *(a if isinstance(a, torch.Tensor) else torch.tensor(float(a)) for a in args)
+        )
 
 
 #: Functions available inside expressions, evaluated on tensors.
 TORCH_FUNCTIONS: dict[str, Callable] = {
-    name: _tensor_args(cast(Callable, fn))
+    name: _TensorArgs(cast(Callable, fn))
     for name, fn in {
         "sin": torch.sin,
         "cos": torch.cos,

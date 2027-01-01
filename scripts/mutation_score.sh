@@ -45,6 +45,7 @@ cat >> pyproject.toml <<EOF
 [tool.mutmut]
 source_paths = ["pinnrl/"]
 only_mutate = ["$module"]
+also_copy = ["docs/", "README.md"]  # tests that read the docs
 pytest_add_cli_args = ["-p", "no:cacheprovider", "-q"]
 pytest_add_cli_args_test_selection = [${tests%, }]
 EOF

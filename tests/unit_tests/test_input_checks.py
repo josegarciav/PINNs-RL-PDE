@@ -72,6 +72,22 @@ def test_a_function_the_expressions_do_not_have_is_named():
         _heat(initial_condition="sinc(x)")
 
 
+def test_a_function_called_on_numbers_gives_its_value():
+    """SymPy prints ``sqrt(2)`` and ``atan2(1, 1)`` as calls on numbers; they are evaluated as such."""
+    import math
+
+    import torch
+
+    from pinnrl.pdes.symbolic import compile_expression
+
+    f = compile_expression("sqrt(2)*sin(pi*x) + atan2(1, 1) + max(x, 0.5)", fields=(), coordinates=("x",))  # fmt: skip
+    x = torch.tensor([0.25, 0.75], dtype=torch.float64)
+    expected = [math.sqrt(2) * math.sin(math.pi * v) + math.pi / 4 + max(v, 0.5) for v in (0.25, 0.75)]  # fmt: skip
+    assert torch.allclose(
+        f({"x": x}, like=x), torch.tensor(expected, dtype=torch.float64), atol=1e-6
+    )
+
+
 def test_the_message_offers_every_function_an_equation_may_call_and_the_docs_list_them():
     """The list in the message, the parser and the docs' table agree (found by mutation testing, T6)."""
     import re
