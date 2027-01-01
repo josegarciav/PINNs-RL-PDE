@@ -16,7 +16,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import tomllib
 import torch
 
 import pinnrl.dashboard as dashboard
@@ -44,7 +43,9 @@ def test_every_release_has_a_fixture():
     The fixture of a release is made from its tag, after it is published, so the version
     in ``pyproject.toml`` may still lack one.
     """
-    current = _version(tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"])
+    # by pattern: tomllib is in the standard library from Python 3.11, the package supports 3.10
+    project = (ROOT / "pyproject.toml").read_text()
+    current = _version(re.search(r'^version = "([^"]+)"', project, re.M).group(1))
     released = re.findall(r"^## \[(\d+\.\d+\.\d+)\]", (ROOT / "CHANGELOG.md").read_text(), re.M)
     wanted = {f"v{v}" for v in released if FIRST <= _version(v) < current}
     have = {path.name for path in FIXTURES.iterdir() if path.is_dir()}
