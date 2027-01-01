@@ -14,12 +14,13 @@
 #
 # It measures the last commit (HEAD), not the working tree, in a temporary git worktree with its
 # own environment and mutmut 3.10.0, which is not a dependency of the package. It prints the
-# score and the diff of every survivor, then removes the worktree. MUTMUT_CHILDREN sets the
-# number of workers (default 2). Needs fork(), so macOS or Linux.
+# score and the diff of every survivor and of every mutant no test reaches, then removes the
+# worktree. MUTMUT_CHILDREN sets the number of workers (default 2). Needs fork(), so macOS or
+# Linux.
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 fi
 module="$1"
@@ -65,7 +66,7 @@ awk -F': ' -v module="$module" '
         printf "%s: %d mutants, %d caught, %d survived, %d reached by no test", module, total, caught, n["survived"], n["no tests"]
         if (made > 0) printf "; score %.1f %%\n", 100 * caught / made; else printf "\n"
     }' "$work/results.txt"
-{ grep ": survived" "$work/results.txt" || true; } | awk -F': ' '{print $1}' | tr -d ' ' | while read -r m; do
-    echo "--- $m"
+{ grep -E ": (survived|no tests)$" "$work/results.txt" || true; } | sed 's/^ *//; s/: /:/' | while IFS=: read -r m state; do
+    echo "--- $m ($state)"
     .venv/bin/mutmut show "$m" 2>/dev/null | grep '^[-+]' | grep -v '^+++\|^---'
 done

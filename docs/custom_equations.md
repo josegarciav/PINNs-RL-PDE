@@ -51,7 +51,7 @@ You can equally build a `PINNModel` and `PDETrainer` yourself, as in [Getting st
 | `x`, `y`, `z`, `r`, `t` | a coordinate (network input), as listed in `domain`; `t` is time |
 | `u_t`, `u_xx`, `u_xy`, `theta_tt` | partial derivatives: field, underscore, one coordinate name per differentiation, any order |
 | `nu`, `alpha`, `D`, `k` | a parameter: any other name, supplied in `parameters` |
-| `sin cos tan exp log sqrt tanh sinh cosh abs sign erf min max atan2 sigmoid relu`, `pi` | functions and the constant π; `^` or `**` is a power; `2*x`, not `2 x` |
+| `sin cos tan asin acos atan atan2 sinh cosh tanh exp log sqrt abs sign heaviside erf min max sigmoid relu`, `pi` | functions and the constant π; `^` or `**` is a power; `2*x`, not `2 x` |
 
 - Coordinates with several letters work (`u_theta`), as long as the subscript splits into coordinate names in one way only.
 - A derivative with an unknown coordinate is an error (`u_zz` when `z` is not in the domain).

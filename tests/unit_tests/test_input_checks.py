@@ -72,6 +72,24 @@ def test_a_function_the_expressions_do_not_have_is_named():
         _heat(initial_condition="sinc(x)")
 
 
+def test_the_message_offers_every_function_an_equation_may_call_and_the_docs_list_them():
+    """The list in the message, the parser and the docs' table agree (found by mutation testing, T6)."""
+    import re
+    from pathlib import Path
+
+    with pytest.raises(ValueError) as refused:
+        _heat(initial_condition="sinc(x)")
+    offered = str(refused.value).split("available: ")[1].split(", ")
+    two = {"atan2", "min", "max"}  # the functions of two arguments
+    for name in offered:  # each one works in an equation
+        call = f"{name}(x, 0.5)" if name in two else f"{name}(0.5*x)"
+        _heat(initial_condition=f"{call}*0 + sin(pi*x)")
+    table = Path(__file__).resolve().parents[2] / "docs" / "custom_equations.md"
+    row = next(line for line in table.read_text().splitlines() if "`pi` |" in line)
+    documented = re.search(r"`([a-z0-9 ]+)`, `pi`", row).group(1).split()
+    assert sorted(offered) == sorted(documented)
+
+
 @pytest.mark.parametrize(
     "equation, more, hint",
     [

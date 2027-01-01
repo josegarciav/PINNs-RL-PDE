@@ -199,8 +199,10 @@ _LONE_EQUALS = re.compile(r"(?<![<>=!])=(?!=)")
 
 
 def _available() -> str:
-    """The functions an expression may call, for an error message."""
-    return ", ".join(sorted(k for k in TORCH_FUNCTIONS if k[0].islower()))
+    """The functions an expression may call, for an error message: the lowercase names and aliases."""
+    return ", ".join(
+        sorted({k for k in TORCH_FUNCTIONS if k[0].islower()} | set(_FUNCTION_ALIASES))
+    )
 
 
 def compile_expression(
