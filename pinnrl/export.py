@@ -13,7 +13,8 @@
 - ``offset``, ``scale``: the outputs' physical scale (``output_scale``, ``output_offset``).
 
 :func:`write_c` writes that function with its weights as one C99 source that needs only
-``<math.h>``: the values and, on request, the first derivatives ``du_i/dx_j``, in double
+``<math.h>``: the values and, on request, the first derivatives ``du_i/dx_j`` and the second
+``d2u_i/dx_j dx_k``, in double
 precision (``precision="single"`` for ``float``). :func:`compile_c` builds it into a shared library and :class:`CNetwork` calls the
 library from Python, which is how the tests check it against PyTorch.
 
@@ -147,6 +148,31 @@ def _activation_code(kind: str, slope: float) -> tuple[str, str]:
     raise ValueError(kind)
 
 
+def _curvature_code(kind: str) -> str:
+    """C for ``c2 = f''(a)``, after the value ``v`` and the slope ``s`` of :func:`_activation_code`."""
+    if kind == "tanh":
+        return "c2 = -2.0 * v * s;"
+    if kind == "sin":
+        return "c2 = -v;"
+    if kind == "sigmoid":
+        return "c2 = s * (1.0 - 2.0 * v);"
+    if kind in ("relu", "leaky_relu"):
+        return "c2 = 0.0;"
+    if kind == "gelu":  # phi(a) (2 - a^2)
+        return "c2 = exp(-0.5 * a * a) * 0.3989422804014327 * (2.0 - a * a);"
+    if kind == "gelu_tanh":  # (1 - t^2) (w' + a/2 (w'' - 2 t w'^2)), w = c (a + 0.044715 a^3)
+        return (
+            "e = 0.7978845608028654 * (1.0 + 0.134145 * a * a); "
+            "c2 = (1.0 - t * t) * (e + 0.5 * a * (0.7978845608028654 * 0.26829 * a - 2.0 * t * e * e));"
+        )
+    raise ValueError(kind)
+
+
+def _pairs(n: int) -> list[tuple[int, int]]:
+    """The pairs ``(j, k)``, ``j <= k``, of ``n`` inputs: one second derivative each."""
+    return [(j, k) for j in range(n) for k in range(j, n)]
+
+
 _LITERAL = re.compile(r"(?<![\w.])(\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)(?![\w.])")
 _MATH = re.compile(r"\b(tanh|sin|cos|exp|erf|sqrt)\(")
 
@@ -162,6 +188,180 @@ def _single(code: str) -> str:
     return _LITERAL.sub(r"\1f", code)
 
 
+def _second_order(
+    name: str,
+    ops: list[tuple],
+    idents: dict[str, str],
+    periodic: Sequence | None,
+    kept: list[int],
+    n_in: int,
+    n_out: int,
+    width: int,
+) -> str:
+    """C for ``<name>_second``: values, first and second derivatives, by forward mode.
+
+    Each unit carries ``h``, its derivatives ``g[k] = dh/dx_k`` and its second derivatives
+    ``q[p] = d2h/dx_k dx_l`` for the pairs ``p = (k, l)``, ``k <= l``, of :func:`_pairs`:
+
+    - a linear layer maps all three by its weights;
+    - an activation ``f`` gives ``q' = f'(a) q + f''(a) g[k] g[l]`` and ``g' = f'(a) g``;
+    - layer normalization differentiates ``gamma c r + beta``, ``c = h - mean(h)``,
+      ``r = (mean(c^2) + eps)^(-1/2)``, twice.
+    """
+    n = n_in
+    pairs = _pairs(n)
+    count = len(pairs)
+    where = {pair: index for index, pair in enumerate(pairs)}
+    body: list[str] = []
+    if "in_lo" in idents:
+        lo, span = idents["in_lo"], idents["in_span"]
+        body.append(
+            f"    for (j = 0; j < {n}; j++) {{\n"
+            f"        z[j] = 2.0 * (x[j] - {lo}[j]) / {span}[j] - 1.0;\n"
+            f"        dz[j] = 2.0 / {span}[j];\n"
+            f"    }}"
+        )
+    else:
+        body.append(f"    for (j = 0; j < {n}; j++) {{ z[j] = x[j]; dz[j] = 1.0; }}")
+    for row, c in enumerate(kept):  # z is linear in x: no second derivative
+        body.append(f"    h[{row}] = z[{c}];")
+        body.append(f"    g[{row * n + c}] = dz[{c}];")
+    columns = [int(r[0]) for r in periodic] if periodic else []
+    for k, (c, lo_c, hi_c) in enumerate(periodic or []):
+        rate = 2.0 * math.pi / (float(hi_c) - float(lo_c))
+        cos_row, sin_row = len(kept) + k, len(kept) + len(columns) + k
+        pc = where[(int(c), int(c))]
+        body.append(
+            f"    a = (x[{int(c)}] - {float(lo_c)!r}) * {rate!r};\n"
+            f"    h[{cos_row}] = cos(a);\n"
+            f"    h[{sin_row}] = sin(a);\n"
+            f"    g[{cos_row * n + int(c)}] = -sin(a) * {rate!r};\n"
+            f"    g[{sin_row * n + int(c)}] = cos(a) * {rate!r};\n"
+            f"    q[{cos_row * count + pc}] = -cos(a) * {rate * rate!r};\n"
+            f"    q[{sin_row * count + pc}] = -sin(a) * {rate * rate!r};"
+        )
+    pk, pl = idents["pair_k"], idents["pair_l"]
+    size = int(ops[0][1].shape[1])
+    for index, op in enumerate(ops):
+        if op[0] == "linear":
+            rows, cols = op[1].shape
+            w, b = idents[f"w{index}"], idents[f"b{index}"]
+            body.append(
+                f"    /* Linear {cols} -> {rows} */\n"
+                f"    for (i = 0; i < {rows}; i++) {{\n"
+                f"        const double *w = {w} + i * {cols};\n"
+                f"        double sum = {b}[i];\n"
+                f"        for (j = 0; j < {cols}; j++) sum += w[j] * h[j];\n"
+                f"        h2[i] = sum;\n"
+                f"        for (k = 0; k < {n}; k++) {{\n"
+                f"            double d = 0.0;\n"
+                f"            for (j = 0; j < {cols}; j++) d += w[j] * g[j * {n} + k];\n"
+                f"            g2[i * {n} + k] = d;\n"
+                f"        }}\n"
+                f"        for (p = 0; p < {count}; p++) {{\n"
+                f"            double d = 0.0;\n"
+                f"            for (j = 0; j < {cols}; j++) d += w[j] * q[j * {count} + p];\n"
+                f"            q2[i * {count} + p] = d;\n"
+                f"        }}\n"
+                f"    }}\n"
+                f"    swap = h; h = h2; h2 = swap;\n"
+                f"    swap = g; g = g2; g2 = swap;\n"
+                f"    swap = q; q = q2; q2 = swap;"
+            )
+            size = rows
+        elif op[0] == "norm":
+            gamma, beta = idents[f"gamma{index}"], idents[f"beta{index}"]
+            body.append(
+                f"    /* LayerNorm {size}, differentiated twice */\n"
+                f"    {{\n"
+                f"        double mean = 0.0, var = 0.0, r, r3, dv[{n}];\n"
+                f"        for (i = 0; i < {size}; i++) mean += h[i];\n"
+                f"        mean /= {size}.0;\n"
+                f"        for (i = 0; i < {size}; i++) {{ h[i] -= mean; var += h[i] * h[i]; }}\n"
+                f"        var /= {size}.0;\n"
+                f"        r = 1.0 / sqrt(var + {op[3]!r});\n"
+                f"        r3 = r * r * r;\n"
+                f"        for (k = 0; k < {n}; k++) {{  /* c_k = g_k - mean(g_k), dv_k = mean(c c_k) */\n"
+                f"            double dm = 0.0;\n"
+                f"            for (i = 0; i < {size}; i++) dm += g[i * {n} + k];\n"
+                f"            dm /= {size}.0;\n"
+                f"            dv[k] = 0.0;\n"
+                f"            for (i = 0; i < {size}; i++) {{ g[i * {n} + k] -= dm; dv[k] += h[i] * g[i * {n} + k]; }}\n"
+                f"            dv[k] /= {size}.0;\n"
+                f"        }}\n"
+                f"        for (p = 0; p < {count}; p++) {{  /* y_kl = gamma (c_kl r + c_k r_l + c_l r_k + c r_kl) */\n"
+                f"            const int kk = {pk}[p], ll = {pl}[p];\n"
+                f"            double dm = 0.0, e2 = 0.0, rk, rl, rkl;\n"
+                f"            for (i = 0; i < {size}; i++) dm += q[i * {count} + p];\n"
+                f"            dm /= {size}.0;\n"
+                f"            for (i = 0; i < {size}; i++) {{\n"
+                f"                q[i * {count} + p] -= dm;\n"
+                f"                e2 += g[i * {n} + kk] * g[i * {n} + ll] + h[i] * q[i * {count} + p];\n"
+                f"            }}\n"
+                f"            e2 /= {size}.0;\n"
+                f"            rk = -r3 * dv[kk];\n"
+                f"            rl = -r3 * dv[ll];\n"
+                f"            rkl = 3.0 * r3 * r * r * dv[kk] * dv[ll] - r3 * e2;\n"
+                f"            for (i = 0; i < {size}; i++)\n"
+                f"                q[i * {count} + p] = {gamma}[i] * (q[i * {count} + p] * r + g[i * {n} + kk] * rl\n"
+                f"                    + g[i * {n} + ll] * rk + h[i] * rkl);\n"
+                f"        }}\n"
+                f"        for (k = 0; k < {n}; k++)\n"
+                f"            for (i = 0; i < {size}; i++)\n"
+                f"                g[i * {n} + k] = {gamma}[i] * r * (g[i * {n} + k] - h[i] * r * r * dv[k]);\n"
+                f"        for (i = 0; i < {size}; i++) h[i] = {gamma}[i] * h[i] * r + {beta}[i];\n"
+                f"    }}"
+            )
+        else:
+            value, slope = _activation_code(op[1], op[2])
+            curve = _curvature_code(op[1])
+            body.append(
+                f"    /* {op[1]} */\n"
+                f"    for (i = 0; i < {size}; i++) {{\n"
+                f"        a = h[i];\n"
+                f"        {value}\n"
+                f"        h[i] = v;\n"
+                f"        {slope} {curve}\n"
+                f"        for (p = 0; p < {count}; p++)\n"
+                f"            q[i * {count} + p] = s * q[i * {count} + p]\n"
+                f"                + c2 * g[i * {n} + {pk}[p]] * g[i * {n} + {pl}[p]];\n"
+                f"        for (k = 0; k < {n}; k++) g[i * {n} + k] *= s;\n"
+                f"    }}"
+            )
+    scaled = "out_scale" in idents
+    sc = (idents["out_scale"] + "[i] * ") if scaled else ""
+    plus = (idents["out_offset"] + "[i] + ") if scaled else ""
+    body.append(
+        f"    for (i = 0; i < {n_out}; i++) {{\n"
+        f"        u[i] = {plus}{sc}h[i];\n"
+        f"        if (du) for (k = 0; k < {n}; k++) du[i * {n} + k] = {sc}g[i * {n} + k];\n"
+        f"        for (p = 0; p < {count}; p++) {{\n"
+        f"            const double d = {sc}q[i * {count} + p];\n"
+        f"            d2u[(i * {n} + {pk}[p]) * {n} + {pl}[p]] = d;\n"
+        f"            d2u[(i * {n} + {pl}[p]) * {n} + {pk}[p]] = d;\n"
+        f"        }}\n"
+        f"    }}"
+    )
+    return (
+        f"void {name}_second(const double *x, double *u, double *du, double *d2u)\n{{\n"
+        + f"    double z[{n}], dz[{n}];\n"
+        + f"    double buf_h[2][{width}] = {{{{0.0}}}}, buf_g[2][{width * n}] = {{{{0.0}}}}, "
+        + f"buf_q[2][{width * count}] = {{{{0.0}}}};\n"
+        + "    double *h = buf_h[0], *h2 = buf_h[1], *g = buf_g[0], *g2 = buf_g[1];\n"
+        + "    double *q = buf_q[0], *q2 = buf_q[1], *swap;\n"
+        + "    double a = 0.0, v = 0.0, s = 0.0, t = 0.0, c2 = 0.0, e = 0.0;\n"
+        + "    int i, j, k, p;\n"
+        + "\n".join(body)
+        + "\n    (void)a; (void)v; (void)s; (void)t; (void)c2; (void)e; (void)j; (void)k;\n}\n\n"
+        + f"void {name}_second_batch(size_t count, const double *x, double *u, double *du, double *d2u)\n{{\n"
+        + "    size_t n;\n"
+        + "    for (n = 0; n < count; n++)\n"
+        + f"        {name}_second(x + n * {n_in}, u + n * {n_out}, du ? du + n * {n_out * n_in} : NULL, "
+        + f"d2u + n * {n_out * n_in * n_in});\n"
+        + "}\n"
+    )
+
+
 def c_source(
     model: Any,
     name: str = "pinnrl_net",
@@ -170,7 +370,7 @@ def c_source(
     outputs: Sequence[str] | None = None,
     precision: str = "double",
 ) -> str:
-    """The C99 source of ``model``'s function ``u = f(x)`` and its first derivatives.
+    """The C99 source of ``model``'s function ``u = f(x)`` and its first and second derivatives.
 
     The file defines, with ``n`` inputs and ``m`` outputs:
 
@@ -179,6 +379,9 @@ def c_source(
       ``du[i * n + j] = du_i / dx_j``.
     - ``void <name>_batch(size_t count, const double *x, double *u, double *du)``: ``count``
       points, row after row, the same layout per point.
+    - ``void <name>_second(const double *x, double *u, double *du, double *d2u)``: also the
+      second derivatives, ``m * n * n`` values, ``d2u[(i * n + j) * n + k] = d2u_i/dx_j dx_k``;
+      ``du`` may be ``NULL``. ``<name>_second_batch(count, x, u, du, d2u)`` for ``count`` points.
     - ``const int <name>_inputs``, ``<name>_outputs``, ``<name>_real_bytes`` (8, or 4 in single
       precision), and the macros ``<NAME>_INPUTS``, ``<NAME>_OUTPUTS``.
 
@@ -234,10 +437,12 @@ def c_source(
     upper = name.upper()
 
     arrays: list[str] = []
+    idents: dict[str, str] = {}
 
     def constant(label: str, values: np.ndarray) -> str:
         ident = f"{name}_{label}"
         arrays.append(f"static const double {ident}[{values.size}] = {{{_numbers(values)}}};")
+        idents[label] = ident
         return ident
 
     body: list[str] = []
@@ -342,6 +547,14 @@ def c_source(
             f"        for (k = 0; k < {n_in}; k++) du[i * {n_in} + k] = {sc}[i] * g[i * {n_in} + k];"
         )
 
+    pairs = _pairs(n_in)
+    for label, column in (("pair_k", 0), ("pair_l", 1)):
+        ident = f"{name}_{label}"
+        values = ", ".join(str(pair[column]) for pair in pairs)
+        arrays.append(f"static const int {ident}[{len(pairs)}] = {{{values}}};")
+        idents[label] = ident
+    second = _second_order(name, ops, idents, periodic, kept, n_in, n_out, width)
+
     names_in = ", ".join(inputs) if inputs is not None else f"{n_in} columns"
     names_out = ", ".join(outputs) if outputs is not None else f"{n_out} columns"
     layers = " -> ".join(str(w) for w in [n_inner] + [op[1].shape[0] for op in ops if op[0] == "linear"])  # fmt: skip
@@ -357,6 +570,8 @@ def c_source(
         f"\n"
         f"   {name}(x, u, du): one point; du is NULL or receives du[i * {n_in} + j] = du_i/dx_j.\n"
         f"   {name}_batch(count, x, u, du): count points, row after row.\n"
+        f"   {name}_second(x, u, du, d2u), {name}_second_batch(count, x, u, du, d2u): also the second\n"
+        f"   derivatives, d2u[(i * {n_in} + j) * {n_in} + k] = d2u_i/dx_j dx_k; du may be NULL.\n"
         f"   C99 with <math.h> only, {precision} precision, reentrant. Build: cc -O2 -c {name}.c (link -lm).\n"
         f"*/\n"
     )
@@ -368,7 +583,9 @@ def c_source(
         + "\n".join(arrays)
         + "\n\n"
         + f"void {name}(const double *x, double *u, double *du);\n"
-        + f"void {name}_batch(size_t count, const double *x, double *u, double *du);\n\n"
+        + f"void {name}_batch(size_t count, const double *x, double *u, double *du);\n"
+        + f"void {name}_second(const double *x, double *u, double *du, double *d2u);\n"
+        + f"void {name}_second_batch(size_t count, const double *x, double *u, double *du, double *d2u);\n\n"
         + f"void {name}(const double *x, double *u, double *du)\n{{\n"
         + f"    double z[{n_in}], dz[{n_in}];\n"
         + f"    double buf_h[2][{width}] = {{{{0.0}}}}, buf_g[2][{width * n_in}] = {{{{0.0}}}};\n"
@@ -382,7 +599,8 @@ def c_source(
         + "    size_t p;\n"
         + "    for (p = 0; p < count; p++)\n"
         + f"        {name}(x + p * {n_in}, u + p * {n_out}, du ? du + p * {n_out * n_in} : NULL);\n"
-        + "}\n"
+        + "}\n\n"
+        + second
     )
     return header + (_single(code) if precision == "single" else code)
 
@@ -446,7 +664,9 @@ class CNetwork:
     """A network written by :func:`write_c` and built by :func:`compile_c`, called from Python.
 
     ``CNetwork(library, name)(x)`` gives ``u``, shape ``(N, outputs)``;
-    ``(x, derivatives=True)`` gives ``(u, du)`` with ``du`` of shape ``(N, outputs, inputs)``.
+    ``(x, derivatives=True)`` gives ``(u, du)`` with ``du`` of shape ``(N, outputs, inputs)``;
+    ``(x, derivatives=2)`` gives ``(u, du, d2u)`` with ``d2u`` of shape
+    ``(N, outputs, inputs, inputs)``.
     ``x`` is ``(N, inputs)`` or one point ``(inputs,)``. The arrays are in the file's precision
     (``float64``, or ``float32`` for a file written with ``precision="single"``).
     """
@@ -462,24 +682,37 @@ class CNetwork:
         self._batch = getattr(self._lib, f"{self.name}_batch")
         self._batch.restype = None
         self._batch.argtypes = [ctypes.c_size_t] + [ctypes.c_void_p] * 3
+        self._second = getattr(self._lib, f"{self.name}_second_batch")
+        self._second.restype = None
+        self._second.argtypes = [ctypes.c_size_t] + [ctypes.c_void_p] * 4
 
-    def __call__(self, x, derivatives: bool = False):
-        """``u`` at the points ``x``, or ``(u, du)`` with ``derivatives=True``.
+    def __call__(self, x, derivatives: int = 0):
+        """``u`` at the points ``x``; with ``derivatives``, also its derivatives.
 
         Args:
             x: ``(N, inputs)`` points, or one point ``(inputs,)``.
-            derivatives: Also return ``du``, ``(N, outputs, inputs)``, ``du[n, i, j] = du_i/dx_j``.
+            derivatives: ``0`` (or ``False``) for ``u``; ``1`` (or ``True``) for ``(u, du)``,
+                ``du[n, i, j] = du_i/dx_j``; ``2`` for ``(u, du, d2u)``,
+                ``d2u[n, i, j, k] = d2u_i/dx_j dx_k``.
         """
+        if derivatives not in (0, 1, 2):
+            raise ValueError(f"derivatives is 0, 1 or 2; got {derivatives!r}")
+        order = int(derivatives)
         points = np.ascontiguousarray(np.asarray(x, dtype=self.dtype))
         one = points.ndim == 1
         points = points.reshape(-1, self.inputs)
         n = points.shape[0]
-        u = np.empty((n, self.outputs), dtype=self.dtype)
-        du = np.empty((n, self.outputs, self.inputs), dtype=self.dtype) if derivatives else None
-        self._batch(
-            n, points.ctypes.data, u.ctypes.data, du.ctypes.data if du is not None else None
-        )
+        m, k = self.outputs, self.inputs
+        out = [np.empty((n, m), dtype=self.dtype)]
+        if order >= 1:
+            out.append(np.empty((n, m, k), dtype=self.dtype))
+        if order == 2:
+            out.append(np.empty((n, m, k, k), dtype=self.dtype))
+            self._second(n, points.ctypes.data, *(a.ctypes.data for a in out))
+        else:
+            self._batch(
+                n, points.ctypes.data, out[0].ctypes.data, out[1].ctypes.data if order else None
+            )
         if one:
-            u = u[0]
-            du = du[0] if du is not None else None
-        return (u, du) if derivatives else u
+            out = [a[0] for a in out]
+        return tuple(out) if order else out[0]
