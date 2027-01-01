@@ -14,7 +14,7 @@
 
 :func:`write_c` writes that function with its weights as one C99 source that needs only
 ``<math.h>``: the values and, on request, the first derivatives ``du_i/dx_j``, in double
-precision. :func:`compile_c` builds it into a shared library and :class:`CNetwork` calls the
+precision (``precision="single"`` for ``float``). :func:`compile_c` builds it into a shared library and :class:`CNetwork` calls the
 library from Python, which is how the tests check it against PyTorch.
 
 Not exported: initial and side data built into the output (``conditions="built_in"``,
@@ -147,12 +147,28 @@ def _activation_code(kind: str, slope: float) -> tuple[str, str]:
     raise ValueError(kind)
 
 
+_LITERAL = re.compile(r"(?<![\w.])(\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)(?![\w.])")
+_MATH = re.compile(r"\b(tanh|sin|cos|exp|erf|sqrt)\(")
+
+
+def _single(code: str) -> str:
+    """The double-precision ``code`` in ``float``: its type, its literals and its math calls.
+
+    Each literal is the exact value of a float32 weight or a constant; read as ``float`` it is
+    that weight, or the nearest ``float`` to the constant.
+    """
+    code = re.sub(r"\bdouble\b", "float", code)
+    code = _MATH.sub(r"\1f(", code)
+    return _LITERAL.sub(r"\1f", code)
+
+
 def c_source(
     model: Any,
     name: str = "pinnrl_net",
     *,
     inputs: Sequence[str] | None = None,
     outputs: Sequence[str] | None = None,
+    precision: str = "double",
 ) -> str:
     """The C99 source of ``model``'s function ``u = f(x)`` and its first derivatives.
 
@@ -163,26 +179,31 @@ def c_source(
       ``du[i * n + j] = du_i / dx_j``.
     - ``void <name>_batch(size_t count, const double *x, double *u, double *du)``: ``count``
       points, row after row, the same layout per point.
-    - ``const int <name>_inputs``, ``<name>_outputs``, and the macros ``<NAME>_INPUTS``,
-      ``<NAME>_OUTPUTS``.
+    - ``const int <name>_inputs``, ``<name>_outputs``, ``<name>_real_bytes`` (8, or 4 in single
+      precision), and the macros ``<NAME>_INPUTS``, ``<NAME>_OUTPUTS``.
 
-    The function is reentrant (its buffers are on the stack) and needs only ``<math.h>``.
+    The function is reentrant (its buffers are on the stack) and needs only ``<math.h>``. With
+    ``precision="single"`` every ``double`` above is ``float``, and no arithmetic is done in
+    double (the file compiles with ``-Wdouble-promotion``).
 
     Args:
         model: A ``PINNModel``, or a trainer that holds one.
         name: The C name of the function, a C identifier.
         inputs: Names of the input columns, for the file's comment (``x``, ``t``, ...).
         outputs: Names of the outputs, for the file's comment (the fields).
+        precision: ``"double"`` or ``"single"``.
 
     Raises:
         ValueError: The network is not a stack this module writes, or its output has built-in
-            initial or side data; ``name`` is not a C identifier.
+            initial or side data; ``name`` is not a C identifier; ``precision`` is neither.
     """
     from pinnrl import __version__
 
     model = _pinn_model(model)
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise ValueError(f"export: name must be a C identifier; got {name!r}")
+    if precision not in ("double", "single"):
+        raise ValueError(f"export: precision is 'double' or 'single'; got {precision!r}")
     built = getattr(model, "built_in", None) or {}
     if model.conditions is not None and (built.get("initial") or any(built.get("sides") or ())):
         raise ValueError(
@@ -336,14 +357,14 @@ def c_source(
         f"\n"
         f"   {name}(x, u, du): one point; du is NULL or receives du[i * {n_in} + j] = du_i/dx_j.\n"
         f"   {name}_batch(count, x, u, du): count points, row after row.\n"
-        f"   C99 with <math.h> only, double precision, reentrant. Build: cc -O2 -c {name}.c (link -lm).\n"
+        f"   C99 with <math.h> only, {precision} precision, reentrant. Build: cc -O2 -c {name}.c (link -lm).\n"
         f"*/\n"
     )
-    return (
-        header
-        + "\n#include <math.h>\n#include <stddef.h>\n\n"
+    code = (
+        "\n#include <math.h>\n#include <stddef.h>\n\n"
         + f"#define {upper}_INPUTS {n_in}\n#define {upper}_OUTPUTS {n_out}\n\n"
-        + f"const int {name}_inputs = {n_in};\nconst int {name}_outputs = {n_out};\n\n"
+        + f"const int {name}_inputs = {n_in};\nconst int {name}_outputs = {n_out};\n"
+        + f"const int {name}_real_bytes = {8 if precision == 'double' else 4};\n\n"
         + "\n".join(arrays)
         + "\n\n"
         + f"void {name}(const double *x, double *u, double *du);\n"
@@ -363,6 +384,7 @@ def c_source(
         + f"        {name}(x + p * {n_in}, u + p * {n_out}, du ? du + p * {n_out * n_in} : NULL);\n"
         + "}\n"
     )
+    return header + (_single(code) if precision == "single" else code)
 
 
 def write_c(
@@ -372,6 +394,7 @@ def write_c(
     *,
     inputs: Sequence[str] | None = None,
     outputs: Sequence[str] | None = None,
+    precision: str = "double",
 ) -> Path:
     """Write :func:`c_source` to ``path``; the function is named after the file unless ``name``.
 
@@ -383,7 +406,7 @@ def write_c(
         name = re.sub(r"\W", "_", path.stem)
         if not name or name[0].isdigit():
             name = "pinnrl_" + name
-    path.write_text(c_source(model, name, inputs=inputs, outputs=outputs))
+    path.write_text(c_source(model, name, inputs=inputs, outputs=outputs, precision=precision))
     return path
 
 
@@ -424,7 +447,8 @@ class CNetwork:
 
     ``CNetwork(library, name)(x)`` gives ``u``, shape ``(N, outputs)``;
     ``(x, derivatives=True)`` gives ``(u, du)`` with ``du`` of shape ``(N, outputs, inputs)``.
-    ``x`` is ``(N, inputs)`` or one point ``(inputs,)``.
+    ``x`` is ``(N, inputs)`` or one point ``(inputs,)``. The arrays are in the file's precision
+    (``float64``, or ``float32`` for a file written with ``precision="single"``).
     """
 
     def __init__(self, library: str | Path, name: str | None = None):
@@ -433,6 +457,8 @@ class CNetwork:
         self._lib = ctypes.CDLL(str(library.resolve()))
         self.inputs = ctypes.c_int.in_dll(self._lib, f"{self.name}_inputs").value
         self.outputs = ctypes.c_int.in_dll(self._lib, f"{self.name}_outputs").value
+        real = ctypes.c_int.in_dll(self._lib, f"{self.name}_real_bytes").value
+        self.dtype = np.dtype(np.float64 if real == 8 else np.float32)
         self._batch = getattr(self._lib, f"{self.name}_batch")
         self._batch.restype = None
         self._batch.argtypes = [ctypes.c_size_t] + [ctypes.c_void_p] * 3
@@ -444,12 +470,12 @@ class CNetwork:
             x: ``(N, inputs)`` points, or one point ``(inputs,)``.
             derivatives: Also return ``du``, ``(N, outputs, inputs)``, ``du[n, i, j] = du_i/dx_j``.
         """
-        points = np.ascontiguousarray(np.asarray(x, dtype=np.float64))
+        points = np.ascontiguousarray(np.asarray(x, dtype=self.dtype))
         one = points.ndim == 1
         points = points.reshape(-1, self.inputs)
         n = points.shape[0]
-        u = np.empty((n, self.outputs))
-        du = np.empty((n, self.outputs, self.inputs)) if derivatives else None
+        u = np.empty((n, self.outputs), dtype=self.dtype)
+        du = np.empty((n, self.outputs, self.inputs), dtype=self.dtype) if derivatives else None
         self._batch(
             n, points.ctypes.data, u.ctypes.data, du.ctypes.data if du is not None else None
         )
