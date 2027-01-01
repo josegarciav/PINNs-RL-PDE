@@ -65,6 +65,11 @@ awk -F': ' -v module="$module" '
         made = total - n["skipped"]
         printf "%s: %d mutants, %d caught, %d survived, %d reached by no test", module, total, caught, n["survived"], n["no tests"]
         if (made > 0) printf "; score %.1f %%\n", 100 * caught / made; else printf "\n"
+        # a test that fails, a run that times out, a process that crashes: a crash in every
+        # mutant (a library that breaks after fork) would also read as caught, so say which
+        printf "  caught by: a failing test %d, a timeout %d, a crash %d", n["killed"], n["timeout"], n["segfault"]
+        for (s in n) if (s != "killed" && s != "timeout" && s != "segfault" && s != "survived" && s != "no tests") printf "; %s %d", s, n[s]
+        printf "\n"
     }' "$work/results.txt"
 { grep -E ": (survived|no tests)$" "$work/results.txt" || true; } | sed 's/^ *//; s/: /:/' | while IFS=: read -r m state; do
     echo "--- $m ($state)"
