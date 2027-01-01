@@ -111,7 +111,7 @@ def _unsupported(model, why: str) -> str:
     return (
         f"export writes a stack of Linear layers with {', '.join(_ACTIVATIONS[:6])} between "
         f"them, with or without layer normalization (feedforward and siren networks); this "
-        f"{getattr(model, 'architecture', type(model.model).__name__)!r} network is not one: {why}"
+        f"{model.architecture!r} network is not one: {why}"
     )
 
 

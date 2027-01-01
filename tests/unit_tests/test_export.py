@@ -182,8 +182,12 @@ def test_the_file_needs_math_h_alone(tmp_path):
 
 @pytest.mark.parametrize("architecture", ["fourier", "resnet"])
 def test_other_architectures_are_refused(architecture):
-    with pytest.raises(ValueError, match="feedforward and siren"):
+    with pytest.raises(ValueError) as refused:
         export.c_source(_model(architecture))
+    message = str(refused.value)
+    assert f"this {architecture!r} network is not one" in message  # names what the user built
+    assert "tanh, sin, sigmoid, relu, leaky_relu, gelu between them" in message  # and what works
+    assert "(feedforward and siren networks)" in message
 
 
 def test_built_in_conditions_are_refused():
