@@ -118,13 +118,16 @@ def generate(seed: int) -> Case:
     def factor() -> str:
         form = _pick(
             r,
-            ("plain", "power", "bounded", "growing", "guarded", "kink"),
-            (0.45, 0.15, 0.15, 0.05, 0.12, 0.08),
+            ("plain", "power", "bounded", "growing", "guarded", "kink", "parameter power"),
+            (0.45, 0.15, 0.15, 0.05, 0.12, 0.08, 0.06 if parameters else 0.0),
         )
         if form == "plain":
             return atom()
         if form == "power":
             return f"{atom()}^{_pick(r, (2, 3, 9), (0.6, 0.3, 0.1))}"
+        if form == "parameter power":  # a parameter as the exponent, on a base that may be zero
+            p = r.choice(list(parameters))
+            return r.choice((f"max({atom()}, 0)^(1 + {p}^2)", f"(1 + {atom()}^2)^{p}"))
         if form == "bounded":
             return f"{r.choice(BOUNDED)}({_number(r, 0.3, 2.0)}*{atom()})"
         if form == "growing":

@@ -300,6 +300,10 @@ class _Printer(C99CodePrinter):
             return f"({product})" if exponent > 0 else f"(1.0F/({product}))"
         return super()._print_Pow(expr)
 
+    def _print__PowerLog(self, expr):
+        base, exponent = (self._print(a) for a in expr.args)
+        return f"((({base}) == 0) ? 0.0F : powf({base}, {exponent})*logf({base}))"
+
 
 class _Power(sympy.Function):
     """``b**e`` for an exponent that is not a number (a parameter of the problem).
@@ -313,7 +317,21 @@ class _Power(sympy.Function):
         base, exponent = self.args
         if argindex == 1:
             return exponent * _Power(base, exponent - 1)
-        return _Power(base, exponent) * sympy.log(base)
+        return _PowerLog(base, exponent)
+
+
+class _PowerLog(sympy.Function):
+    """``b**e * log(b)``, the derivative of ``b**e`` in ``e``, taken as 0 where ``b = 0``.
+
+    At ``b = 0`` the product is ``0 * (-inf)``; autograd gives 0 there, so a trained exponent
+    (the dryer's ``ncdc``) keeps a finite gradient where its base is zero.
+    """
+
+    def fdiff(self, argindex=1):
+        base, exponent = self.args
+        if argindex == 1:  # b**(e-1) (e log b + 1)
+            return exponent * _PowerLog(base, exponent - 1) + _Power(base, exponent - 1)
+        return _PowerLog(base, exponent) * sympy.log(base)  # not needed by the step: first order
 
 
 def _with_c_forms(expr: sympy.Expr) -> sympy.Expr:

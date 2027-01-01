@@ -164,6 +164,17 @@ INVERSE = {
         ),
         {},
     ),
+    "a trained exponent of a base that is zero in places": (
+        lambda: CustomPDE(  # a drying rate max(X - Xeq, 0)^n with n identified (the dryer's ncdc)
+            "u_t - 0.1*u_xx + k*max(u + x - 0.5, 0)^n",
+            domain=DOMAIN,
+            parameters={"k": 2.0, "n": 1.5},
+            trainable_parameters=["n"],
+            initial_condition="sin(2*pi*x)",
+            boundary_conditions=ZERO,
+        ),
+        {},
+    ),
     "an unknown function of time": (
         lambda: CustomPDE(
             "u_t - k*u_xx",

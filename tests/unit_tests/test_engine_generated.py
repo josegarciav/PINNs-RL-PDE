@@ -50,6 +50,24 @@ def _first(n, wanted):
 #: Seeds for the step: a compilation each, kept in the kernel's cache afterwards.
 SPECIALIZED = _first(_MORE or 10, _step_expected)
 
+_PARAMETER_POWER = re.compile(r"\^\(1 \+ \w+\^2\)|\)\^[A-Za-z_]\w*")
+
+
+def _parameter_power(case) -> bool:
+    """A parameter as an exponent (item 17: SymPy's derivative of ``b**n`` is 0/0 at ``b = 0``)."""
+    return any(_PARAMETER_POWER.search(e) for e in case.problem["equations"])
+
+
+_TRAINED_EXPONENT = re.compile(r"max\([^()]*, 0\)\^\(1 \+ (\w+)\^2\)")
+
+
+def _trained_exponent_on_zero(case) -> bool:
+    """A trained exponent on a base that is zero in places: ``b**n log b`` is then 0 times -inf."""
+    trained = set(case.problem.get("trainable_parameters", ()))
+    return any(
+        name in trained for e in case.problem["equations"] for name in _TRAINED_EXPONENT.findall(e)
+    )
+
 
 def _assert_equal(case, out):
     assert out["finite"], case.text
@@ -87,6 +105,7 @@ def test_the_generator_writes_every_kind_it_names():
             "closure",
             "kink",
             "a power above eight",
+            "a parameter as an exponent",
             "scaled network",
             "layer normalization",
             "condition on one side",
@@ -114,6 +133,7 @@ def test_the_generator_writes_every_kind_it_names():
         seen["closure"] += "g" in unknown
         seen["kink"] += any(f in text for f in ("abs(", "relu(", "max(", "min(", "sign("))
         seen["a power above eight"] += "^9" in text
+        seen["a parameter as an exponent"] += _parameter_power(case)
         seen["scaled network"] += case.trainer["normalize"]
         seen["layer normalization"] += case.trainer["model"]["layer_norm"]
         seen["condition on one side"] += any("left" in str(side) for side in sides)
@@ -131,6 +151,22 @@ def test_the_general_kernel_equals_autograd(seed):
 
 @pytest.mark.parametrize("seed", SPECIALIZED)
 def test_the_step_compiled_for_an_equation_equals_autograd(seed):
+    case = generator.generate(seed)
+    out = generator.compare(case, specialize="1")
+    assert out["specialized"], f"the step was not compiled for {case.text}"
+    _assert_equal(case, out)
+
+
+@pytest.mark.parametrize("seed", _first(4, lambda case: _step_expected(case) and _parameter_power(case)))  # fmt: skip
+def test_the_step_equals_autograd_with_a_parameter_as_an_exponent(seed):
+    case = generator.generate(seed)
+    out = generator.compare(case, specialize="1")
+    assert out["specialized"], f"the step was not compiled for {case.text}"
+    _assert_equal(case, out)
+
+
+@pytest.mark.parametrize("seed", _first(2, lambda case: _step_expected(case) and _trained_exponent_on_zero(case)))  # fmt: skip
+def test_the_step_equals_autograd_with_a_trained_exponent_on_a_base_that_is_zero(seed):
     case = generator.generate(seed)
     out = generator.compare(case, specialize="1")
     assert out["specialized"], f"the step was not compiled for {case.text}"

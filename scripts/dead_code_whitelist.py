@@ -19,6 +19,7 @@ _._step_calls
 _._step_lib
 memo
 _._print_sign
+_._print__PowerLog
 _.fdiff
 _.extra_repr
 pytestmark
