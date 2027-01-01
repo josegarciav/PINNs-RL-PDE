@@ -23,6 +23,18 @@ uv run mkdocs build --strict                    # docs, including the API refere
 scripts/verify_release.sh 3.12                  # clean wheel: entry points, doc snippets, every notebook
 ```
 
+### Mutation score (not in CI)
+
+```bash
+scripts/mutation_score.sh pinnrl/export.py tests/unit_tests/test_export.py
+```
+
+- **What it measures**: mutmut alters the module in small ways, one at a time (an operator, a constant, a string, a dropped argument), and runs the given tests against each alteration. The score is the share of alterations that make a test fail.
+- **What a survivor means**: a change to the module that no test notices, so a missing test or dead code. The script prints each survivor's diff.
+- **When to run it**: after writing the tests of a module. It measures the last commit, in a temporary worktree.
+- **Cost**: each mutant reruns the tests that reach it, so minutes for a module with fast tests and hours for one whose tests train networks. `MUTMUT_CHILDREN` sets the workers (default 2).
+- **Scores so far**: the [roadmap](docs/roadmap.md), step T6.
+
 ## Rules that keep results trustworthy
 
 1. **Physics changes keep `tests/unit_tests/test_physics_consistency.py` green.** It checks that every exact solution satisfies its PDE, initial condition and boundary conditions; that manufactured solutions give zero residual; and that every configured parameter actually enters the residual. If you add a PDE or a boundary condition, add its case there.

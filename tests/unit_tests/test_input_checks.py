@@ -30,6 +30,10 @@ def test_the_message_names_the_closest_known_name_and_lists_them_all():
     assert "'lr' (did you mean 'learning_rate'?)" in text  # a short name people type
     assert "'zzz';" in text  # nothing close: no guess
     assert text.endswith("known: learning_rate, left, value")
+    assert text == (  # the whole message, as a user reads it
+        "unknown option 'valeu' (did you mean 'value'?), 'lr' (did you mean 'learning_rate'?), "
+        "'zzz'; known: learning_rate, left, value"
+    )
 
 
 @pytest.mark.parametrize(

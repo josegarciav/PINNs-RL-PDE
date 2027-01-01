@@ -341,14 +341,10 @@ class TrainingConfig:
 
     def __getitem__(self, key: str) -> Any:
         """Get the value for a given key, also to make it subscriptible."""
-        if key == "optimizer_config":
-            return self.optimizer_config
         return getattr(self, key)
 
     def get(self, key: str, default: Any = None) -> Any:
         """Get the value for a given key or return the default value if the key doesn't exist."""
-        if key == "optimizer_config":
-            return self.optimizer_config
         return getattr(self, key, default)
 
     @classmethod

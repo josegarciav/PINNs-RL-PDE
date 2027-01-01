@@ -22,6 +22,7 @@ from pinnrl.config import (
     ModelConfig,
     RLConfig,
     TrainingConfig,
+    resolve_device,
 )
 
 # ---------------------------------------------------------------------------
@@ -217,6 +218,106 @@ class TestValidateConfig:
             _config_from_dict(d)
 
     # -- Domain format variants --
+
+
+class TestWhatAFileMayLeaveOut:
+    """A configuration file needs only what differs from the defaults (found by mutation testing, T6)."""
+
+    def test_a_file_with_only_a_model_block(self):
+        cfg = _config_from_dict(
+            {
+                "model": {
+                    "architecture": "feedforward",
+                    "input_dim": 3,
+                    "output_dim": 2,
+                    "hidden_dims": [8],
+                    "activation": "tanh",
+                }
+            }  # fmt: skip
+        )
+        assert cfg.pde_type == "heat"  # the default problem
+        assert cfg.device == resolve_device("mps")  # the default device, or the CPU without it
+        assert cfg.model.architecture == "feedforward"  # from the model block
+        assert (cfg.model.input_dim, cfg.model.output_dim) == (3, 2)
+        assert vars(cfg.training) == vars(TrainingConfig.from_dict({}))
+        assert vars(cfg.rl) == vars(RLConfig.from_dict({}))
+
+    def test_a_file_without_dimensions_gets_two_inputs_and_one_output(self):
+        cfg = _config_from_dict({"model": {"architecture": "feedforward", "hidden_dims": [8], "activation": "tanh"}})  # fmt: skip
+        assert (cfg.model.input_dim, cfg.model.output_dim) == (2, 1)
+
+    def test_an_empty_file_gives_the_fourier_network(self):
+        cfg = _config_from_dict({"device": "cpu"})
+        assert cfg.model.architecture == "fourier"
+        assert cfg.device == torch.device("cpu")
+
+    def test_the_problems_block_overrides_the_model_block(self):
+        cfg = _config_from_dict(
+            {
+                "pde_type": "wave",
+                "pde_configs": {"wave": {"architecture": "feedforward", "input_dim": 4, "output_dim": 3}},
+                "model": {"architecture": "resnet", "input_dim": 2, "output_dim": 1, "hidden_dims": [8], "activation": "tanh"},
+            }
+        )  # fmt: skip
+        assert cfg.pde_type == "wave"
+        assert (cfg.model.architecture, cfg.model.input_dim, cfg.model.output_dim) == (
+            "feedforward",
+            4,
+            3,
+        )
+
+
+class TestValidationBounds:
+    """Zero is refused and one accepted, each with a message that names the setting."""
+
+    FIELDS = [
+        ("model", "input_dim"),
+        ("model", "hidden_dim"),
+        ("model", "output_dim"),
+        ("model", "num_layers"),
+        ("training", "num_epochs"),
+        ("training", "batch_size"),
+    ]
+
+    @staticmethod
+    def _with(block: str, field: str, value):
+        d = {"device": "cpu", "model": {"architecture": "feedforward", "activation": "tanh", "input_dim": 2, "output_dim": 1, "hidden_dim": 8, "num_layers": 2}, "training": {}}  # fmt: skip
+        d[block][field] = value
+        return d
+
+    @pytest.mark.parametrize("block, field", FIELDS)
+    def test_zero_is_refused_with_the_settings_name(self, block, field):
+        with pytest.raises(ValueError, match=rf"^{field} must be positive$"):
+            _config_from_dict(self._with(block, field, 0))
+
+    @pytest.mark.parametrize("block, field", FIELDS)
+    def test_one_is_accepted(self, block, field):
+        cfg = _config_from_dict(self._with(block, field, 1))
+        assert getattr(getattr(cfg, block), field) == 1
+
+    def test_a_zero_learning_rate_is_refused_with_its_name(self):
+        d = self._with("training", "num_epochs", 10)
+        d["training"]["optimizer_config"] = {"learning_rate": 0}
+        with pytest.raises(ValueError, match=r"^learning_rate must be positive$"):
+            _config_from_dict(d)
+
+    @pytest.mark.parametrize("activation", ["tanh", "relu", "gelu", "leaky_relu", "sigmoid"])
+    def test_every_documented_activation_is_accepted(self, activation):
+        cfg = _config_from_dict(self._with("model", "activation", activation))
+        assert cfg.model.activation == activation
+
+
+class TestSamplerDevice:
+    def test_the_sampler_is_built_on_the_problems_device_unless_told(self):
+        from types import SimpleNamespace
+
+        pde = SimpleNamespace(
+            domain=[(0.0, 1.0)], time_domain=(0.0, 1.0), device=torch.device("meta")
+        )
+        assert RLConfig.from_dict({}).build_sampler(pde).device == torch.device("meta")
+        assert RLConfig.from_dict({}).build_sampler(
+            pde, device=torch.device("cpu")
+        ).device == torch.device("cpu")
 
 
 # ===========================================================================
