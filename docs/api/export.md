@@ -1,6 +1,6 @@
 # Export
 
-A trained network as one C file, with its values and first derivatives (`pinnrl.export`); see [Export](../export.md) for how to use it.
+A trained network as one C file or an ONNX graph, with its values and first and second derivatives (`pinnrl.export`); see [Export](../export.md) for how to use it.
 
 ::: export.write_c
 
@@ -9,3 +9,5 @@ A trained network as one C file, with its values and first derivatives (`pinnrl.
 ::: export.compile_c
 
 ::: export.CNetwork
+
+::: export.write_onnx

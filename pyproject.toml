@@ -72,6 +72,12 @@ docs = [
     "mkdocs-material>=9.4.0",
     "mkdocstrings[python]>=0.23.0",
 ]
+# pinnrl.export.write_onnx; onnxruntime runs the file (and its tests)
+onnx = [
+    "onnx>=1.17",
+    "onnxscript>=0.3",
+    "onnxruntime>=1.20",
+]
 well = [
     "the_well>=1.0.0",
     "h5py>=3.10.0",
@@ -79,7 +85,7 @@ well = [
 ]
 # Everything a user might want; development tools stay in `dev`.
 all = [
-    "pinnrl[notebooks,docs,well]",
+    "pinnrl[notebooks,docs,well,onnx]",
 ]
 
 [project.urls]

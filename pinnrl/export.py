@@ -16,7 +16,8 @@
 ``<math.h>``: the values and, on request, the first derivatives ``du_i/dx_j`` and the second
 ``d2u_i/dx_j dx_k``, in double
 precision (``precision="single"`` for ``float``). :func:`compile_c` builds it into a shared library and :class:`CNetwork` calls the
-library from Python, which is how the tests check it against PyTorch.
+library from Python, which is how the tests check it against PyTorch. :func:`write_onnx` writes the
+same function, with the same arithmetic, as an ONNX graph (``pip install 'pinnrl[onnx]'``).
 
 Not exported: initial and side data built into the output (``conditions="built_in"``,
 ``u = g + d N``), whose ``g`` and ``d`` are Python functions of the problem; and the other
@@ -25,12 +26,16 @@ architectures (Fourier features, ResNet, attention, autoencoder, FNO). Both rais
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import io
+import logging
 import math
 import os
 import re
 import shutil
 import subprocess
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -38,7 +43,7 @@ from typing import Any
 import numpy as np
 import torch
 
-__all__ = ["CNetwork", "c_source", "compile_c", "write_c"]
+__all__ = ["CNetwork", "c_source", "compile_c", "write_c", "write_onnx"]
 
 _ACTIVATIONS = ("tanh", "sin", "sigmoid", "relu", "leaky_relu", "gelu", "gelu_tanh")
 
@@ -716,3 +721,245 @@ class CNetwork:
         if one:
             out = [a[0] for a in out]
         return tuple(out) if order else out[0]
+
+
+# --------------------------------------------------------------------------------------- ONNX
+class _Jets(torch.nn.Module):
+    """The arithmetic of the C file as a PyTorch module: ``u`` and, by forward mode, its derivatives.
+
+    ``forward(x)`` gives ``(u,)``, ``(u, du)`` or ``(u, du, d2u)`` for ``order`` 0, 1 or 2, with
+    ``du`` of shape ``(N, m, n)`` and ``d2u`` of shape ``(N, m, n, n)``. It holds the weights as
+    buffers and calls no autograd, so :func:`write_onnx` can export it as a plain graph.
+    """
+
+    pk: torch.Tensor
+    pl: torch.Tensor
+    full: torch.Tensor
+    eye: torch.Tensor
+    in_lo: torch.Tensor
+    in_span: torch.Tensor
+    out_scale: torch.Tensor
+    out_offset: torch.Tensor
+
+    def __init__(self, model, order: int, dtype: torch.dtype):
+        super().__init__()
+        ops = _operations(model)
+        periodic = getattr(model, "periodic", None) or []
+        self.columns = [int(r[0]) for r in periodic]
+        n = int(ops[0][1].shape[1]) - len(self.columns)
+        self.n, self.order, self.dtype = n, order, dtype
+        self.kept = [c for c in range(n) if c not in self.columns]
+        self.rates = [2.0 * math.pi / (float(r[2]) - float(r[1])) for r in periodic]
+        self.starts = [float(r[1]) for r in periodic]
+        pairs = _pairs(n)
+        where = {pair: index for index, pair in enumerate(pairs)}
+        self.register_buffer("pk", torch.tensor([p[0] for p in pairs]))
+        self.register_buffer("pl", torch.tensor([p[1] for p in pairs]))
+        full = [where[(min(j, k), max(j, k))] for j in range(n) for k in range(n)]
+        self.register_buffer("full", torch.tensor(full))
+        self.register_buffer("eye", torch.eye(n, dtype=dtype))
+
+        def keep(label: str, values) -> None:
+            self.register_buffer(label, torch.as_tensor(np.asarray(values), dtype=dtype))
+
+        self.ops: list[tuple] = []
+        for index, op in enumerate(ops):
+            if op[0] == "linear":
+                keep(f"w{index}", op[1])
+                keep(f"b{index}", op[2])
+            elif op[0] == "norm":
+                keep(f"gamma{index}", op[1])
+                keep(f"beta{index}", op[2])
+            self.ops.append((op[0], index, op[1] if op[0] == "activation" else None, op[-1]))
+        self.scaled_in = getattr(model, "_in_lo", None) is not None
+        if self.scaled_in:
+            keep("in_lo", model._in_lo.detach().double().cpu().numpy().ravel())
+            keep("in_span", model._in_span.detach().double().cpu().numpy().ravel())
+        keep("out_scale", model._out_scale.detach().double().cpu().numpy().ravel())
+        keep("out_offset", model._out_offset.detach().double().cpu().numpy().ravel())
+
+    def _k(self, value: float) -> torch.Tensor:
+        """``value`` as a constant of the graph's precision.
+
+        A Python number in the traced code is written to the ONNX graph in float32, so
+        ``pi`` would be ``3.1415927`` in a double-precision graph (a relative error of 3e-8).
+        """
+        return torch.tensor(value, dtype=self.dtype)
+
+    def _activation(self, kind: str, slope: float, a: torch.Tensor):
+        """``f(a)``, ``f'(a)`` and ``f''(a)``: the formulas of :func:`_activation_code`."""
+        k = self._k
+        zero = torch.zeros_like(a)
+        if kind == "tanh":
+            v = torch.tanh(a)
+            s = 1.0 - v * v
+            return v, s, -2.0 * v * s
+        if kind == "sin":
+            v = torch.sin(a)
+            return v, torch.cos(a), -v
+        if kind == "sigmoid":
+            v = torch.sigmoid(a)
+            s = v * (1.0 - v)
+            return v, s, s * (1.0 - 2.0 * v)
+        if kind in ("relu", "leaky_relu"):
+            low = k(0.0 if kind == "relu" else slope)
+            positive = a > 0.0
+            v = torch.where(positive, a, low * a)
+            return v, torch.where(positive, torch.ones_like(a), zero + low), zero
+        if kind == "gelu":
+            phi = torch.exp(-0.5 * a * a) * k(0.3989422804014327)
+            big = 0.5 * (1.0 + torch.erf(a * k(0.7071067811865476)))
+            return a * big, big + a * phi, phi * (2.0 - a * a)
+        if kind == "gelu_tanh":
+            c = k(0.7978845608028654)
+            t = torch.tanh(c * (a + k(0.044715) * a * a * a))
+            e = c * (1.0 + k(0.134145) * a * a)
+            v = 0.5 * a * (1.0 + t)
+            s = 0.5 * (1.0 + t) + 0.5 * a * (1.0 - t * t) * e
+            return v, s, (1.0 - t * t) * (e + 0.5 * a * (c * k(0.26829) * a - 2.0 * t * e * e))
+        raise ValueError(kind)
+
+    def forward(self, x: torch.Tensor):
+        order, n = self.order, self.n
+        count = x.shape[0]
+        if self.scaled_in:
+            z = 2.0 * (x - self.in_lo) / self.in_span - 1.0
+            dz = 2.0 / self.in_span
+        else:
+            z, dz = x, torch.ones_like(self.eye[0])
+        rows, slopes = [z[:, self.kept]], [(self.eye * dz)[self.kept]]
+        cos_rows, sin_rows, cos_g, sin_g, cos_q, sin_q = [], [], [], [], [], []
+        for column, start, rate in zip(self.columns, self.starts, self.rates, strict=True):
+            a = (x[:, column : column + 1] - self._k(start)) * self._k(rate)
+            unit = self.eye[column]
+            cos_rows.append(torch.cos(a))
+            sin_rows.append(torch.sin(a))
+            cos_g.append((-torch.sin(a) * self._k(rate))[:, :, None] * unit)
+            sin_g.append((torch.cos(a) * self._k(rate))[:, :, None] * unit)
+            pair = ((self.pk == column) & (self.pl == column)).to(x.dtype)
+            cos_q.append((-torch.cos(a) * self._k(rate * rate))[:, :, None] * pair)
+            sin_q.append((-torch.sin(a) * self._k(rate * rate))[:, :, None] * pair)
+        h = torch.cat(rows + cos_rows + sin_rows, dim=1)
+        g = torch.cat([slopes[0].expand(count, -1, -1)] + cos_g + sin_g, dim=1)
+        q = h  # read only at order 2
+        if order == 2:
+            zero = torch.zeros(count, len(self.kept), len(self.pk), dtype=x.dtype)
+            q = torch.cat([zero] + cos_q + sin_q, dim=1)
+        for kind, index, activation, last in self.ops:
+            if kind == "linear":
+                w, b = getattr(self, f"w{index}"), getattr(self, f"b{index}")
+                h = h @ w.T + b
+                if order:
+                    g = torch.einsum("ij,njk->nik", w, g)
+                if order == 2:
+                    q = torch.einsum("ij,njk->nik", w, q)
+            elif kind == "norm":
+                gamma, beta = getattr(self, f"gamma{index}"), getattr(self, f"beta{index}")
+                c = h - h.mean(1, keepdim=True)
+                r = 1.0 / torch.sqrt((c * c).mean(1, keepdim=True) + self._k(last))
+                if order:
+                    cg = g - g.mean(1, keepdim=True)
+                    dv = (c[:, :, None] * cg).mean(1)
+                    r3 = (r * r * r)[:, :, None]
+                if order == 2:
+                    cq = q - q.mean(1, keepdim=True)
+                    gk, gl = cg[:, :, self.pk], cg[:, :, self.pl]
+                    e2 = (gk * gl + c[:, :, None] * cq).mean(1)
+                    vk, vl = dv[:, self.pk][:, None, :], dv[:, self.pl][:, None, :]
+                    rkl = 3.0 * r3 * (r * r)[:, :, None] * vk * vl - r3 * e2[:, None, :]
+                    q = gamma[None, :, None] * (
+                        cq * r[:, :, None] - gk * r3 * vl - gl * r3 * vk + c[:, :, None] * rkl
+                    )
+                if order:
+                    rr = r[:, :, None]
+                    g = gamma[None, :, None] * rr * (cg - c[:, :, None] * rr * rr * dv[:, None, :])
+                h = gamma * c * r + beta
+            else:
+                v, s, c2 = self._activation(activation, float(last), h)
+                if order == 2:
+                    q = s[:, :, None] * q + c2[:, :, None] * g[:, :, self.pk] * g[:, :, self.pl]
+                if order:
+                    g = s[:, :, None] * g
+                h = v
+        u = self.out_offset + self.out_scale * h
+        if not order:
+            return (u,)
+        du = self.out_scale[None, :, None] * g
+        if order == 1:
+            return u, du
+        d2u = (self.out_scale[None, :, None] * q)[:, :, self.full]
+        return u, du, d2u.reshape(count, u.shape[1], n, n)
+
+
+def write_onnx(
+    model: Any,
+    path: str | Path,
+    *,
+    derivatives: int = 0,
+    precision: str = "single",
+) -> Path:
+    """Write ``model``'s ``u = f(x)`` as an ONNX graph, with its derivatives on request.
+
+    The graph has one input ``x``, ``(N, n)``, and the outputs ``u`` ``(N, m)``; with
+    ``derivatives=1`` also ``du`` ``(N, m, n)``, ``du[p, i, j] = du_i/dx_j``; with
+    ``derivatives=2`` also ``d2u`` ``(N, m, n, n)``. ``N`` is free. The arithmetic is the C
+    file's (:func:`c_source`), the same networks are accepted, and the same are refused.
+
+    Args:
+        model: A ``PINNModel``, or a trainer that holds one.
+        path: The ``.onnx`` file to write.
+        derivatives: ``0``, ``1`` or ``2``: the highest order of derivative in the graph.
+        precision: ``"single"`` (``float``, which every ONNX runtime takes) or ``"double"``.
+
+    Returns:
+        The path written.
+
+    Raises:
+        ImportError: ``onnx`` or ``onnxscript`` is not installed (``pip install 'pinnrl[onnx]'``).
+        ValueError: As :func:`c_source`; ``derivatives`` or ``precision`` is neither; or the
+            network has ``gelu`` and ``precision="double"`` (ONNX Runtime has no double Erf).
+    """
+    if derivatives not in (0, 1, 2):
+        raise ValueError(f"export: derivatives is 0, 1 or 2; got {derivatives!r}")
+    if precision not in ("double", "single"):
+        raise ValueError(f"export: precision is 'double' or 'single'; got {precision!r}")
+    try:
+        import onnx  # noqa: F401
+        import onnxscript  # noqa: F401
+    except ImportError as missing:
+        raise ImportError(
+            f"write_onnx needs onnx and onnxscript ({missing.name} is missing): "
+            "pip install 'pinnrl[onnx]'"
+        ) from None
+    model = _pinn_model(model)
+    c_source(model)  # the same refusals as the C file, with the same messages
+    if precision == "double" and any(op[:2] == ("activation", "gelu") for op in _operations(model)):
+        raise ValueError(
+            "export: gelu in double precision needs Erf in double, which ONNX Runtime does not "
+            "implement; write it with precision='single', use gelu's tanh form, or write_c"
+        )
+    dtype = torch.float64 if precision == "double" else torch.float32
+    order = int(derivatives)
+    jets = _Jets(model, order, dtype).eval()
+    example = torch.zeros(2, jets.n, dtype=dtype)
+    names = ["u", "du", "d2u"][: order + 1]
+    path = Path(path)
+    quiet = logging.getLogger("torch.onnx")
+    level = quiet.level
+    quiet.setLevel(logging.ERROR)  # the exporter's notes on operators this graph does not use
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            torch.onnx.export(
+                jets,
+                (example,),
+                str(path),
+                input_names=["x"],
+                output_names=names,
+                dynamic_shapes={"x": {0: torch.export.Dim("N")}},
+                dynamo=True,
+                verbose=False,
+            )
+    finally:
+        quiet.setLevel(level)
+    return path

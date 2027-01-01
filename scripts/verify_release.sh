@@ -70,6 +70,8 @@ check bench-sampling "$BIN/pinnrl-benchmark" sampling --pdes burgers --seeds 1 \
   --steps 20 --checkpoints 2 --resample-every 5 --n-collocation 64 --out "$WORK/run/study"
 
 step "documentation snippets run against the installed wheel"
+# the Export page writes an ONNX graph: the onnx extra, from the same wheel
+uv pip install -q --python "$BIN/python" "pinnrl[onnx] @ file://$(ls "$WORK"/dist/*.whl)"
 check doc-snippets "$BIN/python" "$WORK/src/scripts/run_doc_snippets.py" --root "$WORK/src" --python "$BIN/python"
 cat "$WORK/doc-snippets.log"
 

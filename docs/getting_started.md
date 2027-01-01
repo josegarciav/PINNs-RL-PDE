@@ -16,6 +16,7 @@ pip install pinnrl            # or: uv add pinnrl
 |---|---|
 | `pinnrl[well]` | Loaders for [The Well](datasets.md) benchmark datasets |
 | `pinnrl[notebooks]` | Jupyter, for the tutorial notebooks in the repository |
+| `pinnrl[onnx]` | Writing a trained network as an [ONNX](export.md#onnx) graph, and ONNX Runtime to run it |
 | `pinnrl[docs]`, `pinnrl[dev]` | Building these docs; tests and linters |
 
 ## A first result in Python
