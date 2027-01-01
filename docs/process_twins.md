@@ -567,3 +567,5 @@ Findings:
 | A few parameters from a transient of a unit whose steady state is a boundary-value problem | Least squares through the method-of-lines transient (a tenth of a second a solve) | J13 |
 | A line of units | Monitor each unit on its own records, then propagate; use the downstream unit's records for its own product | J10 |
 | No reference solver for the unknown's form, or a field in space | The PINN twin, started from a pointwise estimate and checked with a misfit guard | J03, J07b, J07c |
+
+A trained network form runs outside Python as one C file with its first derivatives: see [Export](export.md).

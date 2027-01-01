@@ -93,6 +93,7 @@ nav:
     - Training: training.md
     - Inverse problems: inverse_problems.md
     - Process twins: process_twins.md
+    - Export: export.md
     - Datasets (The Well): datasets.md
     - Dashboard: dashboard.md
     - Applications: applications.md
@@ -117,6 +118,7 @@ nav:
       - PDEs: api/pdes.md
       - Training: api/training.md
       - Native engine: api/native.md
+      - Export: api/export.md
       - RL sampler: api/rl.md
       - Plots: api/plots.md
       - Benchmarks: api/benchmarks.md

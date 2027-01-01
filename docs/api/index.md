@@ -10,6 +10,7 @@ Reference documentation for the `pinnrl` package, generated from the source docs
 | [PDEs](pdes.md) | `CustomPDE`, the catalogue, sensors, inputs and unknown functions; the PDE registry, `PDEBase` and the shipped implementations |
 | [Training](training.md) | `PDETrainer` (`train`, `train_steps`), restarts, adaptive loss weights, `build_model`, `load_run`, runs from a configuration |
 | [Native engine](native.md) | The compiled kernel, the step compiled per equation, the compiled evaporator solver |
+| [Export](export.md) | A trained network as one C file with its first derivatives, built and called from Python |
 | [RL sampler](rl.md) | The experimental residual-bandit collocation sampler and its DQN |
 | [Plots](plots.md) | Solution, training-history and collocation plots |
 | [Benchmarks](benchmarks.md) | Numerical reference solutions and the equal-compute sampling study |
