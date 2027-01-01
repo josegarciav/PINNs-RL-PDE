@@ -3550,7 +3550,7 @@ requires-dist = [
     { name = "nbformat", marker = "extra == 'notebooks'", specifier = ">=5.9.0" },
     { name = "numpy", specifier = ">=1.24.0" },
     { name = "onnx", marker = "extra == 'onnx'", specifier = ">=1.17" },
-    { name = "onnxruntime", marker = "python_full_version >= '3.11' and extra == 'onnx'", specifier = ">=1.20" },
+    { name = "onnxruntime", marker = "python_full_version >= '3.11' and extra == 'onnx'", specifier = ">=1.29" },
     { name = "onnxruntime", marker = "python_full_version < '3.11' and extra == 'onnx'", specifier = ">=1.20,<1.24" },
     { name = "onnxscript", marker = "extra == 'onnx'", specifier = ">=0.3" },
     { name = "pinnrl", extras = ["notebooks", "docs", "well", "onnx"], marker = "extra == 'all'", editable = "." },

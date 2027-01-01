@@ -116,7 +116,7 @@ print(du[:, 0, 1] - 0.1 * d2u[:, 0, 0, 0])  # the residual again, from the ONNX 
 ```
 
 1. `derivatives` is `0`, `1` or `2`: the graph's outputs are `u`; `u, du`; or `u, du, d2u`, with the shapes of `CNetwork`'s.
-2. `precision` is `"single"` by default, since every ONNX runtime takes `float`; `"double"` is for a runtime with double kernels.
+2. `precision` is `"single"` by default, since every ONNX runtime takes `float`. `"double"` needs a runtime with double kernels: ONNX Runtime 1.29 or later (1.28 has no double `Cos`). On Python 3.10 the extra installs ONNX Runtime 1.23, the last release for 3.10, so single precision only.
 3. The number of points is free: the graph takes `x` of shape $(N, n)$ for any $N$.
 4. `gelu` in double precision is refused: ONNX Runtime has no double `Erf`. Write it in single precision, use gelu's tanh form, or write the C file.
 

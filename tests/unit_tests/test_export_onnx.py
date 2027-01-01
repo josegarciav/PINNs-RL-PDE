@@ -57,6 +57,11 @@ def test_the_graphs_arithmetic_equals_pytorch(activation, layer_norm):
 def _session(model, tmp_path, **options):
     ort = pytest.importorskip("onnxruntime")
     pytest.importorskip("onnxscript")
+    version = tuple(int(part) for part in ort.__version__.split(".")[:2])
+    if options.get("precision") == "double" and version < (1, 29):
+        pytest.skip(
+            f"ONNX Runtime {ort.__version__} has no double Cos (1.29 and later run the file)"
+        )
     path = export.write_onnx(model, tmp_path / "net.onnx", **options)
     return ort.InferenceSession(str(path))
 

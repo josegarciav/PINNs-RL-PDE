@@ -76,8 +76,8 @@ docs = [
 onnx = [
     "onnx>=1.17",
     "onnxscript>=0.3",
-    "onnxruntime>=1.20,<1.24; python_version < '3.11'",  # 1.23.2 is the last with 3.10 wheels
-    "onnxruntime>=1.20; python_version >= '3.11'",
+    "onnxruntime>=1.20,<1.24; python_version < '3.11'",  # 1.23.2, the last for 3.10: no double kernels
+    "onnxruntime>=1.29; python_version >= '3.11'",  # double precision runs from 1.29 (1.28: no double Cos)
 ]
 well = [
     "the_well>=1.0.0",
