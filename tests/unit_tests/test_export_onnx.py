@@ -146,7 +146,8 @@ def test_the_orders_and_precisions_that_are_neither_are_refused():
         export.write_onnx(_model(), "never.onnx", precision="half")
 
 
-def test_without_onnxscript_the_message_says_what_to_install(monkeypatch):
-    monkeypatch.setitem(sys.modules, "onnxscript", None)  # import onnxscript raises ImportError
-    with pytest.raises(ImportError, match=r"onnxscript is missing.*pinnrl\[onnx\]"):
+def test_without_the_extra_the_message_says_what_to_install(monkeypatch):
+    for name in ("onnx", "onnxscript"):  # importing either raises ImportError
+        monkeypatch.setitem(sys.modules, name, None)
+    with pytest.raises(ImportError, match=r"\(onnx is missing\): pip install 'pinnrl\[onnx\]'"):
         export.write_onnx(_model(), "never.onnx")

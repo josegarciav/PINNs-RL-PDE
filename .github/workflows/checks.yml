@@ -17,6 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+    env:
+      # Every uv command on the matrix's Python: without it `uv run` rebuilt the environment
+      # on .python-version's 3.12, without the extras, so each job tested 3.12.
+      UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v5
@@ -30,12 +34,13 @@ jobs:
         env:
           PINNRL_REQUIRE_NATIVE: "1"
         run: >
-          uv run pytest -q
+          uv run --no-sync python -c "import sys; assert sys.version.startswith('${{ matrix.python-version }}.'), sys.version"
+          && uv run --no-sync pytest -q
           ${{ matrix.python-version == '3.12' && '--cov=pinnrl --cov-report=term-missing --cov-fail-under=90' || '' }}
       - name: Coverage of the package without the dashboard and the command lines stays at 90 %
         if: matrix.python-version == '3.12'
         run: >
-          uv run coverage report --fail-under=90
+          uv run --no-sync coverage report --fail-under=90
           --omit=pinnrl/dashboard.py,pinnrl/main.py,pinnrl/training/train.py
 
   lint:
