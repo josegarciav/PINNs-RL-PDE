@@ -23,19 +23,19 @@ Each class has two faces:
 - `reference`: the reference solver, an ODE integrator or the **method of lines** (space derivatives replaced by differences on a grid, which leaves ODEs in time).
 - `custom_pde()`: the same equations with their inputs, scales and sensors, for the PINN.
 
-The network forms of the evaporator, the spray dryer and the droplet train with scaled inputs and outputs by default (`normalize=True` in the form; `build_trainer(normalize=False)` or `--no-normalize` turns it off). The counter-current dryer's form does not.
+The network forms of the four units train with scaled inputs and outputs by default (`normalize=True` in the form; `build_trainer(normalize=False)` or `--no-normalize` turns it off).
 
 - **Why**: the fields are in physical units, a temperature near 350 K next to a moisture ratio near 1.
-- **Measured** (experiment [D17](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D17_unit_scaling), its rule written before its 96 runs): Adam, L-BFGS, `lm` and the filter on a 3 × 32 network, three seeds; the error against the unit's own solver.
+- **Measured** (experiment [D17](https://github.com/josegarciav/PINNs-RL-PDE/tree/main/experiments/D17_unit_scaling), its rule written before its 96 runs and before its addendum's 24): Adam, L-BFGS, `lm` and the filter on a 3 × 32 network, three seeds; the error against the unit's own solver.
 
 | Form | Error scaled over unscaled (geometric mean) | Scaled better in | Default |
 |---|---|---|---|
 | Falling-film evaporator | 0.03 | 12 of 12 | scaled |
 | Spray dryer | 0.04 | 12 of 12 | scaled |
 | Drying droplet | 0.03 | 11 of 12 | scaled |
-| Counter-current dryer | 0.53 | 6 of 12 | unscaled |
+| Counter-current dryer (addendum) | 0.18 | 12 of 12 | scaled |
 
-- **The counter-current dryer**: scaled, `lm` and the filter end at 0.01 to 0.65 times the unscaled error; Adam's loss ends not a number on all three seeds, and L-BFGS's does with and without scaling. With `lm` or `filter`, pass `normalize=True`.
+- **The counter-current dryer**: in D17's own runs Adam on the scaled form, and L-BFGS on both, ended with a loss that was not a number, and the rule kept the form unscaled (0.53, 6 of 12). The cause was a bug in the step compiled per equation, not the scaling (roadmap, first hour, item 17). Trained again with the fix by the same rule, scaled is better in all 12 runs; the filter's scaled error is 1.1e-02 to 2.2e-02.
 
 ### The falling-film evaporator
 

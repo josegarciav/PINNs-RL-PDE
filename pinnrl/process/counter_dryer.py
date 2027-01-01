@@ -658,4 +658,5 @@ class CounterCurrentDryer:
             },
             sensors=sensors,
             name=name,
+            normalize=True,  # experiment D17's addendum: scaled, the error is 0.18 times the unscaled one
         )

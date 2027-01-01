@@ -363,8 +363,8 @@ def test_the_command_line_closes_with_the_error_and_the_unknowns():
 
 
 # ------------------------------------------------------- a unit's form scaled by default (D17)
-#: D17's verdict: the forms scaled by default.
-SCALED = {"DryingDroplet": True, "FallingFilmEvaporator": True, "SprayDryer": True, "CounterCurrentDryer": False}  # fmt: skip
+#: D17's verdict, and its addendum's for the counter-current dryer: the forms scaled by default.
+SCALED = {"DryingDroplet": True, "FallingFilmEvaporator": True, "SprayDryer": True, "CounterCurrentDryer": True}  # fmt: skip
 
 
 def unit_form(name):
